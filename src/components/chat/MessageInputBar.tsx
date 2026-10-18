@@ -558,6 +558,13 @@ export default function MessageInputBar({
               value={text}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
+              onFocus={() => {
+                if (typeof window !== "undefined") {
+                  setTimeout(() => {
+                    window.scrollTo(0, 0);
+                  }, 50);
+                }
+              }}
               placeholder={`iMessage (${partnerName})...`}
               className="flex-1 bg-transparent border-0 outline-none focus:outline-none focus:ring-0 text-[16px] sm:text-sm text-white placeholder:text-zinc-500 py-1 sm:py-1.5 px-0 min-w-0 font-normal"
             />

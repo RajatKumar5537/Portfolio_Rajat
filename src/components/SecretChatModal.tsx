@@ -95,20 +95,77 @@ export default function SecretChatModal({
     }
   };
 
-  // Dynamic Viewport Height & Standalone PWA Support
+  // Lock body scroll and prevent background page peek/scroll while Secret Chat is active
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const scrollY = window.scrollY;
+    const origBody = {
+      overflow: document.body.style.overflow,
+      position: document.body.style.position,
+      top: document.body.style.top,
+      left: document.body.style.left,
+      right: document.body.style.right,
+      width: document.body.style.width,
+      height: document.body.style.height,
+    };
+    const origHtmlOverflow = document.documentElement.style.overflow;
+
+    document.body.style.overflow = "hidden";
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.left = "0";
+    document.body.style.right = "0";
+    document.body.style.width = "100%";
+    document.body.style.height = "100%";
+    document.documentElement.style.overflow = "hidden";
+
+    const lockWindowScroll = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    window.addEventListener("scroll", lockWindowScroll, { passive: true });
+
+    return () => {
+      document.body.style.overflow = origBody.overflow;
+      document.body.style.position = origBody.position;
+      document.body.style.top = origBody.top;
+      document.body.style.left = origBody.left;
+      document.body.style.right = origBody.right;
+      document.body.style.width = origBody.width;
+      document.body.style.height = origBody.height;
+      document.documentElement.style.overflow = origHtmlOverflow;
+      window.removeEventListener("scroll", lockWindowScroll);
+      window.scrollTo(0, scrollY);
+    };
+  }, [isOpen]);
+
+  // Dynamic Viewport Height & Standalone PWA Support (Keyboard Adaptability)
   useEffect(() => {
     if (!isOpen) return;
 
     const updateAppHeight = () => {
       if (typeof window === "undefined") return;
       let h = window.innerHeight;
-      if (window.visualViewport && window.visualViewport.height) {
-        h = Math.min(window.innerHeight, window.visualViewport.height);
+      let top = 0;
+      if (window.visualViewport) {
+        h = window.visualViewport.height;
+        top = window.visualViewport.offsetTop || 0;
       }
       document.documentElement.style.setProperty("--app-height", `${h}px`);
+      document.documentElement.style.setProperty("--app-top", `${top}px`);
 
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      const isStandalone = (window.navigator as any).standalone || window.matchMedia("(display-mode: standalone)").matches;
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+
+      const isIOS =
+        /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+      const isStandalone =
+        (window.navigator as any).standalone ||
+        window.matchMedia("(display-mode: standalone)").matches;
       if (isIOS && isStandalone) {
         document.documentElement.classList.add("ios-standalone");
       }
@@ -120,6 +177,7 @@ export default function SecretChatModal({
     window.addEventListener("focus", updateAppHeight, { passive: true });
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", updateAppHeight, { passive: true });
+      window.visualViewport.addEventListener("scroll", updateAppHeight, { passive: true });
     }
 
     return () => {
@@ -128,6 +186,7 @@ export default function SecretChatModal({
       window.removeEventListener("focus", updateAppHeight);
       if (window.visualViewport) {
         window.visualViewport.removeEventListener("resize", updateAppHeight);
+        window.visualViewport.removeEventListener("scroll", updateAppHeight);
       }
     };
   }, [isOpen]);
@@ -794,8 +853,17 @@ export default function SecretChatModal({
 
   return (
     <div
-      style={{ height: "var(--app-height, 100%)", maxHeight: "var(--app-height, 100%)" }}
-      className="fixed inset-0 z-[9999] w-full flex items-center justify-center bg-[#000000] text-white p-0 sm:p-2 md:p-3 overflow-hidden select-none font-sans"
+      className="fixed inset-0 z-[9999] w-screen h-screen bg-[#000000] text-white overflow-hidden select-none font-sans"
+      style={{
+        position: "fixed",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: "100%",
+        height: "100%",
+        backgroundColor: "#000000",
+      }}
     >
       {/* 🎆 FULL SCREEN PARTICLES / FIREWORKS / SUNRISE / NIGHT ENGINE */}
       <FullScreenEffects
@@ -803,11 +871,20 @@ export default function SecretChatModal({
         onComplete={() => setActiveEffect(null)}
       />
 
-      {/* MAIN OBSIDIAN CONTAINER CARD */}
+      {/* VISUAL VIEWPORT ADAPTIVE WRAPPER (Sits above virtual keyboard) */}
       <div
-        style={{ height: "var(--app-height, 100%)", maxHeight: "var(--app-height, 100%)" }}
-        className="w-full h-full sm:max-h-[96vh] sm:max-w-[1440px] bg-[#0A0A0C]/98 backdrop-blur-2xl border-0 sm:border border-white/10 sm:rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95),0_0_40px_rgba(0,122,255,0.1)] flex flex-row overflow-hidden relative"
+        style={{
+          height: "var(--app-height, 100%)",
+          maxHeight: "var(--app-height, 100%)",
+          transform: "translateY(var(--app-top, 0px))",
+        }}
+        className="w-full h-full flex items-center justify-center p-0 sm:p-2 md:p-3 overflow-hidden relative"
       >
+        {/* MAIN OBSIDIAN CONTAINER CARD */}
+        <div
+          style={{ height: "100%", maxHeight: "100%" }}
+          className="w-full h-full sm:max-h-[96vh] sm:max-w-[1440px] bg-[#0A0A0C]/98 backdrop-blur-2xl border-0 sm:border border-white/10 sm:rounded-2xl shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95),0_0_40px_rgba(0,122,255,0.1)] flex flex-row overflow-hidden relative"
+        >
         {/* 1. LEFT SIDEBAR: CONVERSATION LIST */}
         <div
           className={`${
@@ -961,6 +1038,7 @@ export default function SecretChatModal({
             </div>
           )}
         </div>
+      </div>
       </div>
 
       {/* TOAST NOTIFICATION */}
