@@ -7,7 +7,7 @@ import Navigation from "@/components/Navigation";
 import { isAdminEmail } from "@/lib/admin";
 import {
   Shield, KeyRound, Search, RefreshCw, User, Check, Copy, AlertCircle,
-  Lock, Key, Sparkles, CheckCircle2, X, Eye, EyeOff, Loader2, Calendar, Phone
+  Lock, Key, Sparkles, CheckCircle2, X, Eye, EyeOff, Loader2, Calendar, Phone, Clock, Activity
 } from "lucide-react";
 
 interface AdminUser {
@@ -19,6 +19,32 @@ interface AdminUser {
   createdAt: string;
   lastSeen?: string;
   statusMessage?: string;
+  lastEntryDate?: string | null;
+  lastEntryType?: string | null;
+  lastEntrySummary?: string | null;
+  hasEntries?: boolean;
+}
+
+function formatRelativeTime(dateString?: string | null): string {
+  if (!dateString) return "Never";
+  try {
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    if (diffMs < 0) return "Just now";
+    const diffMins = Math.floor(diffMs / (1000 * 60));
+    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+    if (diffMins < 1) return "Just now";
+    if (diffMins < 60) return `${diffMins}m ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffDays === 1) return "Yesterday";
+    if (diffDays < 7) return `${diffDays}d ago`;
+    return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  } catch {
+    return dateString;
+  }
 }
 
 export default function AdminPage() {
@@ -226,19 +252,22 @@ export default function AdminPage() {
           {/* Header */}
           <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[10px] font-black uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1.5">
                   <Shield size={11} /> Admin Access Console
                 </span>
                 <span className="text-[10px] font-mono text-slate-500">
                   {users.length} Registered {users.length === 1 ? "User" : "Users"}
                 </span>
+                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/25 flex items-center gap-1">
+                  <Activity size={10} /> {users.filter((u) => u.hasEntries).length} Active with entries
+                </span>
               </div>
               <h2 className="text-xl sm:text-2xl font-black uppercase tracking-widest text-slate-100 mt-1">
                 User Security & Password Portal
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Directly reset passwords and update PINs on mobile or desktop without terminal commands.
+                Directly reset passwords, inspect recent site entries, and monitor active platform usage.
               </p>
             </div>
 
@@ -278,14 +307,15 @@ export default function AdminPage() {
                     <th className="py-3 px-4">User</th>
                     <th className="py-3 px-4">Role</th>
                     <th className="py-3 px-4">Security PIN</th>
-                    <th className="py-3 px-4 hidden sm:table-cell">Created Date</th>
+                    <th className="py-3 px-4">Last Entry</th>
+                    <th className="py-3 px-4 hidden md:table-cell">Joined Date</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5 text-xs">
                   {filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-12 text-center text-slate-500 font-mono text-xs">
+                      <td colSpan={6} className="py-12 text-center text-slate-500 font-mono text-xs">
                         No user accounts match your search.
                       </td>
                     </tr>
@@ -349,8 +379,47 @@ export default function AdminPage() {
                             )}
                           </td>
 
+                          {/* Last Entry / Site Usage */}
+                          <td className="py-3.5 px-4 font-mono">
+                            {u.lastEntryDate ? (
+                              <div className="flex flex-col gap-1 min-w-[130px]">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wider ${
+                                      u.lastEntryType === "Expense"
+                                        ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                                        : u.lastEntryType === "Learning"
+                                        ? "bg-indigo-500/15 text-indigo-400 border-indigo-500/30"
+                                        : u.lastEntryType === "Food"
+                                        ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                                        : u.lastEntryType === "Wellness"
+                                        ? "bg-teal-500/15 text-teal-400 border-teal-500/30"
+                                        : "bg-blue-500/15 text-blue-400 border-blue-500/30"
+                                    }`}
+                                  >
+                                    {u.lastEntryType}
+                                  </span>
+                                  <span
+                                    className="text-[11px] text-slate-300 font-medium truncate max-w-[150px]"
+                                    title={u.lastEntrySummary || ""}
+                                  >
+                                    {u.lastEntrySummary}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                                  <Clock size={10} className="text-slate-500" />
+                                  <span>{formatRelativeTime(u.lastEntryDate)}</span>
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-500/10 text-slate-500 border border-slate-500/20 w-max inline-block">
+                                No entries yet
+                              </span>
+                            )}
+                          </td>
+
                           {/* Created Date */}
-                          <td className="py-3.5 px-4 hidden sm:table-cell text-[11px] font-mono text-slate-400">
+                          <td className="py-3.5 px-4 hidden md:table-cell text-[11px] font-mono text-slate-400">
                             {new Date(u.createdAt).toLocaleDateString("en-US", {
                               month: "short",
                               day: "numeric",
