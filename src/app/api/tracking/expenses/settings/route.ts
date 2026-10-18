@@ -4,6 +4,9 @@ import { authOptions } from "../../../auth/[...nextauth]/route";
 import dbConnect from "@/lib/mongodb";
 import UserSettings from "@/lib/models/UserSettings";
 import User from "@/lib/models/User";
+import StudyLog from "@/lib/models/StudyLog";
+import FoodLog from "@/lib/models/FoodLog";
+import WellnessLog from "@/lib/models/WellnessLog";
 import mongoose from "mongoose";
 
 export async function GET() {
@@ -75,14 +78,38 @@ export async function GET() {
         ? ["Salary", "Bonus", "Others"]
         : ["Salary", "Others"];
 
+      // For new users: expenses is default, others are false (unless Rajat or has existing data)
+      const defaultModules = {
+        expenses: true,
+        learning: Boolean(isRajatUser),
+        food: Boolean(isRajatUser),
+        wellness: Boolean(isRajatUser),
+      };
+
       settings = await UserSettings.create({
         userId: userId || new mongoose.Types.ObjectId(),
         userEmail,
+        enabledModules: defaultModules,
         pfSettings: defaultPf,
         categoryBudgets: defaultBudgets,
         expenseCategories: defaultExpenseCats,
         incomeCategories: defaultIncomeCats,
       });
+    } else if (!settings.enabledModules || typeof settings.enabledModules !== "object") {
+      // If user had existing records, default them to enabled so existing user data is retained; otherwise false
+      const [hasStudy, hasFood, hasWellness] = await Promise.all([
+        StudyLog.exists(query),
+        FoodLog.exists(query),
+        WellnessLog.exists(query),
+      ]);
+
+      settings.enabledModules = {
+        expenses: true,
+        learning: Boolean(hasStudy || isRajatUser),
+        food: Boolean(hasFood || isRajatUser),
+        wellness: Boolean(hasWellness || isRajatUser),
+      };
+      await settings.save();
     }
 
     return NextResponse.json(settings);
@@ -112,7 +139,7 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const { pfSettings, categoryBudgets, expenseCategories, incomeCategories } = body;
+    const { pfSettings, categoryBudgets, expenseCategories, incomeCategories, enabledModules } = body;
 
     const updateData: any = {
       ...(userEmail ? { userEmail } : {}),
@@ -122,6 +149,14 @@ export async function POST(req: Request) {
     if (categoryBudgets !== undefined) updateData.categoryBudgets = categoryBudgets;
     if (expenseCategories !== undefined) updateData.expenseCategories = expenseCategories;
     if (incomeCategories !== undefined) updateData.incomeCategories = incomeCategories;
+    if (enabledModules !== undefined) {
+      updateData.enabledModules = {
+        expenses: true, // Always true and required
+        learning: Boolean(enabledModules.learning),
+        food: Boolean(enabledModules.food),
+        wellness: Boolean(enabledModules.wellness),
+      };
+    }
 
     const query = {
       $or: [

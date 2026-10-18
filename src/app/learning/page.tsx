@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import Navigation from "@/components/Navigation";
-import { BookOpen, Play, Calendar, Trash2, Loader2, Sparkles, Flame, Plus, Settings, ChevronLeft, ChevronRight, Pencil, Check, X, ListTodo, CheckCircle2, Clock, PlayCircle, Layers, Filter, ArrowRight, RotateCcw, Kanban, LayoutGrid, List } from "lucide-react";
+import { useModules } from "@/lib/useModules";
+import { BookOpen, Play, Calendar, Trash2, Loader2, Sparkles, Flame, Plus, Settings, ChevronLeft, ChevronRight, Pencil, Check, X, ListTodo, CheckCircle2, Clock, PlayCircle, Layers, Filter, ArrowRight, RotateCcw, Kanban, LayoutGrid, List, Info } from "lucide-react";
 
 export type StudyStatus = "todo" | "in_progress" | "completed";
 
@@ -30,6 +31,7 @@ const MOTIVATIONAL_QUOTES = [
 
 export default function LearningPage() {
   const { data: session } = useSession();
+  const { modules, updateModule } = useModules();
   const userEmailLower = session?.user?.email?.toLowerCase();
   const isRajat = userEmailLower === "kumarrajatpradhan5537@gmail.com" || userEmailLower === "kumarrajatpradhan5364@gmail.com";
   const userIdentifier = (session?.user as any)?.id || session?.user?.email || "guest";
@@ -1104,6 +1106,27 @@ export default function LearningPage() {
         <Navigation />
 
         <main className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 flex-grow">
+          {/* Module Hidden Warning Banner */}
+          {!modules.learning && (
+            <div className="mb-6 p-4 rounded-xl border border-indigo-500/30 bg-indigo-950/20 light:bg-indigo-50/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-indigo-500/20 text-indigo-400 light:text-indigo-600 flex-shrink-0">
+                  <Info size={18} />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-200 light:text-slate-800">Learning Module Hidden in Navigation</h4>
+                  <p className="text-[11px] text-slate-400 light:text-slate-600">This module is currently toggled off. All your historical roadmaps and study logs are intact.</p>
+                </div>
+              </div>
+              <button
+                onClick={() => updateModule("learning", true)}
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer shadow"
+              >
+                Enable in Navbar
+              </button>
+            </div>
+          )}
+
           {/* Header & Date Filters */}
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
             <div>

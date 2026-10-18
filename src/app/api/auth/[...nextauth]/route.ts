@@ -2,6 +2,7 @@ import NextAuth, { AuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import dbConnect from "@/lib/mongodb";
 import User from "@/lib/models/User";
+import { isAdminEmail } from "@/lib/admin";
 import bcrypt from "bcryptjs";
 
 export const authOptions: AuthOptions = {
@@ -31,10 +32,14 @@ export const authOptions: AuthOptions = {
           throw new Error("Incorrect password");
         }
 
+        const isAdmin = isAdminEmail(user.email) || user.role === "admin";
+
         return {
           id: user._id.toString(),
           name: user.name,
           email: user.email,
+          role: isAdmin ? "admin" : (user.role || "user"),
+          isAdmin,
         };
       },
     }),
@@ -43,12 +48,16 @@ export const authOptions: AuthOptions = {
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
+        token.role = (user as any).role;
+        token.isAdmin = (user as any).isAdmin;
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
         (session.user as any).id = token.id as string;
+        (session.user as any).role = token.role || (isAdminEmail(session.user.email) ? "admin" : "user");
+        (session.user as any).isAdmin = Boolean(token.isAdmin || isAdminEmail(session.user.email));
       }
       return session;
     },

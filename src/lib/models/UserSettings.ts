@@ -12,6 +12,12 @@ const UserSettingsSchema = new Schema(
       type: String,
       index: true,
     },
+    enabledModules: {
+      expenses: { type: Boolean, default: true },
+      learning: { type: Boolean, default: false },
+      food: { type: Boolean, default: false },
+      wellness: { type: Boolean, default: false },
+    },
     pfSettings: {
       enabled: { type: Boolean, default: false },
       employeeContribution: { type: Number, default: 0 },

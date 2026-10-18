@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Navigation from "@/components/Navigation";
+import { useModules } from "@/lib/useModules";
 import { 
   Apple, Trash2, Calendar, Scale, Award, Info, Loader2, Plus, Sparkles, 
   ChevronLeft, ChevronRight, Pencil, Check, X, Flame, ShieldAlert, Heart
@@ -9,6 +10,7 @@ import {
 import { foodDictionary, FoodItem } from "@/lib/foodDictionary";
 
 export default function FoodPage() {
+  const { modules, updateModule } = useModules();
   const [foodLogs, setFoodLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -439,6 +441,27 @@ export default function FoodPage() {
         <Navigation />
 
         <main className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8 flex-grow">
+          {/* Module Hidden Warning Banner */}
+          {!modules.food && (
+            <div className="mb-6 p-4 rounded-xl border border-teal-500/30 bg-teal-950/20 light:bg-teal-50/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-md">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-teal-500/20 text-teal-400 light:text-teal-600 flex-shrink-0">
+                  <Info size={18} />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-slate-200 light:text-slate-800">Food Module Hidden in Navigation</h4>
+                  <p className="text-[11px] text-slate-400 light:text-slate-600">This module is currently toggled off. All your historical nutrition and meal logs are intact.</p>
+                </div>
+              </div>
+              <button
+                onClick={() => updateModule("food", true)}
+                className="px-3.5 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-bold uppercase tracking-wider transition-all whitespace-nowrap cursor-pointer shadow"
+              >
+                Enable in Navbar
+              </button>
+            </div>
+          )}
+
           {/* Header & Filters */}
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
             <div>

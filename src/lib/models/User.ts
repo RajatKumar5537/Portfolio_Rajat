@@ -45,6 +45,11 @@ const UserSchema = new Schema(
       type: Boolean,
       default: true,
     },
+    role: {
+      type: String,
+      enum: ["user", "admin"],
+      default: "user",
+    },
   },
   {
     timestamps: true,
@@ -57,6 +62,7 @@ export interface IUserDocument {
   email: string;
   password: string;
   securityPin?: string;
+  role?: string;
   avatar?: string;
   statusMessage?: string;
   isOnline?: boolean;

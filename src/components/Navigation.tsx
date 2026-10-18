@@ -5,14 +5,20 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import {
-  BookOpen, CreditCard, Apple, LayoutDashboard, LogOut, User, Sun, Moon, Activity, Heart, Timer, Square
+  BookOpen, CreditCard, Apple, LayoutDashboard, LogOut, User, Sun, Moon, Activity, Heart, Timer, Square, SlidersHorizontal, Shield
 } from "lucide-react";
+import { useModules } from "@/lib/useModules";
+import { isAdminEmail } from "@/lib/admin";
+import ModuleSettingsModal from "@/components/ModuleSettingsModal";
 
 export default function Navigation() {
   const pathname = usePathname();
   const { data: session } = useSession();
+  const { modules } = useModules();
+  const isAdmin = isAdminEmail(session?.user?.email) || (session?.user as any)?.role === "admin";
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Global persistent study stopwatch widget states
@@ -157,13 +163,14 @@ export default function Navigation() {
     document.documentElement.classList.toggle("dark", nextTheme === "dark");
   };
 
-  const links = [
-    { href: "/dashboard", label: "Dashboard", icon: <LayoutDashboard size={16} /> },
-    { href: "/learning", label: "Learning", icon: <BookOpen size={16} /> },
-    { href: "/expenses", label: "Expenses", icon: <CreditCard size={16} /> },
-    { href: "/food", label: "Food Log", icon: <Apple size={16} /> },
-    { href: "/wellness", label: "Wellness", icon: <Heart size={16} /> },
+  const allLinks = [
+    { key: "dashboard", href: "/dashboard", label: "Dashboard", icon: <LayoutDashboard size={16} />, visible: true },
+    { key: "expenses", href: "/expenses", label: "Expenses", icon: <CreditCard size={16} />, visible: modules.expenses },
+    { key: "learning", href: "/learning", label: "Learning", icon: <BookOpen size={16} />, visible: modules.learning },
+    { key: "food", href: "/food", label: "Food Log", icon: <Apple size={16} />, visible: modules.food },
+    { key: "wellness", href: "/wellness", label: "Wellness", icon: <Heart size={16} />, visible: modules.wellness },
   ];
+  const links = allLinks.filter((l) => l.visible);
 
   return (
     <>
@@ -183,7 +190,7 @@ export default function Navigation() {
           </div>
         </Link>
 
-        {/* Links (Static buttons, no popups) */}
+        {/* Links (Filtered dynamically by active feature modules) */}
         <nav className="flex items-center gap-1 sm:gap-2">
           {links.map((link) => {
             const isActive = pathname === link.href;
@@ -204,7 +211,7 @@ export default function Navigation() {
         </nav>
 
 
-        {/* Profile, Theme Switcher & LogOut */}
+        {/* Settings, Profile, Theme Switcher & LogOut */}
         <div className="flex items-center gap-2 sm:gap-4">
           <div ref={dropdownRef} className="relative">
             <button
@@ -222,9 +229,52 @@ export default function Navigation() {
                 <p className="text-[10px] uppercase font-bold text-slate-500 light:text-slate-400 tracking-wider">Logged In As</p>
                 <p className="font-bold text-slate-200 light:text-slate-900 truncate">{session?.user?.name || "User"}</p>
                 <p className="text-[10px] text-slate-450 light:text-slate-500 truncate">{session?.user?.email || "No Email Associated"}</p>
+                <div className="pt-2 mt-2 border-t border-white/10 light:border-slate-200 space-y-1">
+                  {isAdmin && (
+                    <Link
+                      href="/admin"
+                      onClick={() => setShowProfileDropdown(false)}
+                      className="w-full text-left flex items-center gap-2 text-amber-400 light:text-amber-600 hover:underline font-bold text-[11px] py-1 cursor-pointer"
+                    >
+                      <Shield size={12} />
+                      <span>Admin Portal (Reset Passwords)</span>
+                    </Link>
+                  )}
+                  <button
+                    onClick={() => {
+                      setShowProfileDropdown(false);
+                      setShowSettingsModal(true);
+                    }}
+                    className="w-full text-left flex items-center gap-2 text-indigo-400 light:text-indigo-600 hover:underline font-bold text-[11px] py-1 cursor-pointer"
+                  >
+                    <SlidersHorizontal size={12} />
+                    <span>Configure Modules</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
+
+          {/* Admin Portal Header Button */}
+          {isAdmin && (
+            <Link
+              href="/admin"
+              className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-bold text-[10px] uppercase tracking-wider transition-all flex items-center gap-1.5 shadow-sm"
+              title="Admin Security & Password Portal"
+            >
+              <Shield size={12} className="text-amber-400 flex-shrink-0" />
+              <span className="hidden sm:inline">Admin</span>
+            </Link>
+          )}
+
+          {/* Module Settings Modal Button */}
+          <button
+            onClick={() => setShowSettingsModal(true)}
+            className="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-white/[0.02] hover:bg-slate-200 dark:hover:bg-white/[0.08] border border-slate-200 dark:border-white/5 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer transition-all flex items-center justify-center"
+            title="Feature Modules & Navigation Settings"
+          >
+            <SlidersHorizontal size={12} />
+          </button>
 
           <button
             onClick={toggleTheme}
@@ -251,8 +301,8 @@ export default function Navigation() {
 
     </header>
 
-    {/* Persistent Floating Stopwatch Widget (visible on all pages when active) */}
-    {stopwatchActive && (
+    {/* Persistent Floating Stopwatch Widget (visible only when active and learning module is enabled) */}
+    {stopwatchActive && modules.learning && (
       <div className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-50 flex items-center gap-2 sm:gap-3 bg-[#0d0d1a]/95 light:bg-white/95 border border-teal-500/30 light:border-teal-500/20 backdrop-blur-xl shadow-2xl p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl animate-pulse-subtle transition-all">
         <div className="relative flex items-center justify-center flex-shrink-0">
           <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-teal-500 animate-ping absolute" />
@@ -282,6 +332,12 @@ export default function Navigation() {
         </div>
       </div>
     )}
+
+    {/* Feature Modules Settings Modal */}
+    <ModuleSettingsModal
+      isOpen={showSettingsModal}
+      onClose={() => setShowSettingsModal(false)}
+    />
   </>
   );
 }

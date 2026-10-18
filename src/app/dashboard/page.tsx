@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import Navigation from "@/components/Navigation";
+import { useModules } from "@/lib/useModules";
 import { accumulatePf, normalizeWealthSettings, resolveViewEnd, type WealthSettings } from "@/lib/deductionSchedule";
 import {
   BookOpen, CreditCard, Apple, ArrowUpRight, TrendingUp, Sparkles, Flame,
@@ -14,6 +15,7 @@ import {
 
 export default function DashboardPage() {
   const { data: session } = useSession();
+  const { modules } = useModules();
   const userEmailLower = session?.user?.email?.toLowerCase();
   const isRajat = userEmailLower === "kumarrajatpradhan5537@gmail.com" || userEmailLower === "kumarrajatpradhan5364@gmail.com";
 
@@ -627,45 +629,55 @@ export default function DashboardPage() {
           </div>
 
 
-          {/* Quick Metrics Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {/* Quick Metrics Grid (Reports displayed only for enabled feature modules) */}
+          <div className={`grid gap-6 ${
+            (1 + (modules.learning ? 1 : 0) + (modules.food ? 1 : 0) + (modules.wellness ? 1 : 0)) === 1
+              ? "grid-cols-1"
+              : (1 + (modules.learning ? 1 : 0) + (modules.food ? 1 : 0) + (modules.wellness ? 1 : 0)) === 2
+              ? "grid-cols-1 sm:grid-cols-2"
+              : (1 + (modules.learning ? 1 : 0) + (modules.food ? 1 : 0) + (modules.wellness ? 1 : 0)) === 3
+              ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+              : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+          }`}>
             
-            {/* Study Card */}
-            <div className="glass-card card-glow-indigo p-6 rounded-2xl border border-white/5 flex flex-col justify-between min-h-[220px]">
-              <div>
-                <div className="flex justify-between items-start">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-                    <BookOpen size={20} />
-                  </div>
-                  {currentStreak > 0 && (
-                    <div className="flex items-center gap-1 bg-orange-950/40 border border-orange-500/25 px-2.5 py-1 rounded-full text-[10px] text-orange-400 font-bold font-mono uppercase">
-                      <Flame size={12} />
-                      <span>{currentStreak} DAY STREAK</span>
+            {/* Study Card (Visible only when Learning module is enabled) */}
+            {modules.learning && (
+              <div className="glass-card card-glow-indigo p-6 rounded-2xl border border-white/5 flex flex-col justify-between min-h-[220px]">
+                <div>
+                  <div className="flex justify-between items-start">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                      <BookOpen size={20} />
                     </div>
-                  )}
+                    {currentStreak > 0 && (
+                      <div className="flex items-center gap-1 bg-orange-950/40 border border-orange-500/25 px-2.5 py-1 rounded-full text-[10px] text-orange-400 font-bold font-mono uppercase">
+                        <Flame size={12} />
+                        <span>{currentStreak} DAY STREAK</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-4">
+                    <h3 className="text-2xl font-black font-mono text-slate-100">{totalStudyHours} Hrs</h3>
+                    <p className="text-[10px] uppercase font-bold tracking-widest text-indigo-400 mt-1">Study Logs Resolved ({getContextLabel()})</p>
+                  </div>
                 </div>
 
-                <div className="mt-4">
-                  <h3 className="text-2xl font-black font-mono text-slate-100">{totalStudyHours} Hrs</h3>
-                  <p className="text-[10px] uppercase font-bold tracking-widest text-indigo-400 mt-1">Study Logs Resolved ({getContextLabel()})</p>
+                <div className="border-t border-white/5 pt-4 mt-6 flex justify-between items-center">
+                  <span className="text-[11px] text-slate-500 uppercase tracking-wider">
+                    {filteredStudyLogs.length > 0 ? `Latest: ${filteredStudyLogs[0].topic}` : "No study logged yet"}
+                  </span>
+                  <Link
+                    href="/learning"
+                    className="text-xs font-bold text-slate-300 hover:text-indigo-400 flex items-center gap-1 transition-all"
+                  >
+                    <span>Open Tracker</span>
+                    <ArrowUpRight size={14} />
+                  </Link>
                 </div>
               </div>
+            )}
 
-              <div className="border-t border-white/5 pt-4 mt-6 flex justify-between items-center">
-                <span className="text-[11px] text-slate-500 uppercase tracking-wider">
-                  {filteredStudyLogs.length > 0 ? `Latest: ${filteredStudyLogs[0].topic}` : "No study logged yet"}
-                </span>
-                <Link
-                  href="/learning"
-                  className="text-xs font-bold text-slate-300 hover:text-indigo-400 flex items-center gap-1 transition-all"
-                >
-                  <span>Open Tracker</span>
-                  <ArrowUpRight size={14} />
-                </Link>
-              </div>
-            </div>
-
-            {/* Expenses Card */}
+            {/* Expenses Card (Always active and default) */}
             <div className={`glass-card card-glow-purple p-6 rounded-2xl border flex flex-col justify-between min-h-[220px] transition-all ${
               overBudgetCategories.length > 0 ? "border-red-500/40 bg-red-950/10" : "border-white/5"
             }`}>
@@ -732,136 +744,150 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {/* Macro Summary Card */}
-            <div className="glass-card card-glow-teal p-6 rounded-2xl border border-white/5 flex flex-col justify-between">
-              <div>
-                <div className="flex justify-between items-start">
-                  <div className="w-10 h-10 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
-                    <Apple size={20} />
+            {/* Macro Summary Card (Visible only when Food module is enabled) */}
+            {modules.food && (
+              <div className="glass-card card-glow-teal p-6 rounded-2xl border border-white/5 flex flex-col justify-between">
+                <div>
+                  <div className="flex justify-between items-start">
+                    <div className="w-10 h-10 rounded-xl bg-teal-500/10 border border-teal-500/20 flex items-center justify-center text-teal-400">
+                      <Apple size={20} />
+                    </div>
+                    <span className="text-[10px] bg-teal-950/40 border border-teal-500/20 px-2.5 py-1 rounded-full text-teal-400 font-bold font-mono">
+                      MACROS SUMMARY
+                    </span>
                   </div>
-                  <span className="text-[10px] bg-teal-950/40 border border-teal-500/20 px-2.5 py-1 rounded-full text-teal-400 font-bold font-mono">
-                    MACROS SUMMARY
+
+                  <div className="mt-3">
+                    <p className="text-[10px] uppercase font-bold tracking-widest text-teal-400">{displayProteinLabel}</p>
+                  </div>
+                </div>
+
+                {/* Progress bars for Macros */}
+                <div className="space-y-3 mt-4">
+                  {/* Calories */}
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[9px] font-bold font-mono">
+                      <span className="text-slate-400">Calories</span>
+                      <span className="text-orange-400">{displayCalories.toFixed(0)} / {caloriesGoal} kcal</span>
+                    </div>
+                    <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
+                      <div className="bg-orange-500 h-full rounded-full transition-all duration-300" style={{ width: `${displayCaloriesPercent}%` }}></div>
+                    </div>
+                  </div>
+
+                  {/* Protein */}
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[9px] font-bold font-mono">
+                      <span className="text-slate-400">Protein</span>
+                      <span className="text-teal-400">{displayProtein.toFixed(1)}g / {proteinGoal}g</span>
+                    </div>
+                    <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
+                      <div className="bg-teal-500 h-full rounded-full transition-all duration-300" style={{ width: `${displayProteinPercent}%` }}></div>
+                    </div>
+                  </div>
+
+                  {/* Carbs */}
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[9px] font-bold font-mono">
+                      <span className="text-slate-400">Carbs</span>
+                      <span className="text-indigo-400">{displayCarbs.toFixed(1)}g / {carbsGoal}g</span>
+                    </div>
+                    <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
+                      <div className="bg-indigo-500 h-full rounded-full transition-all duration-300" style={{ width: `${displayCarbsPercent}%` }}></div>
+                    </div>
+                  </div>
+
+                  {/* Fats */}
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[9px] font-bold font-mono">
+                      <span className="text-slate-400">Fats</span>
+                      <span className="text-purple-400">{displayFats.toFixed(1)}g / {fatsGoal}g</span>
+                    </div>
+                    <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
+                      <div className="bg-purple-500 h-full rounded-full transition-all duration-300" style={{ width: `${displayFatsPercent}%` }}></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t border-white/5 pt-3 mt-4 flex justify-between items-center">
+                  <span className="text-[10px] text-slate-500 uppercase tracking-wider font-mono">
+                    {todayFood.length} meals logged today
                   </span>
-                </div>
-
-                <div className="mt-3">
-                  <p className="text-[10px] uppercase font-bold tracking-widest text-teal-400">{displayProteinLabel}</p>
-                </div>
-              </div>
-
-              {/* Progress bars for Macros */}
-              <div className="space-y-3 mt-4">
-                {/* Calories */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[9px] font-bold font-mono">
-                    <span className="text-slate-400">Calories</span>
-                    <span className="text-orange-400">{displayCalories.toFixed(0)} / {caloriesGoal} kcal</span>
-                  </div>
-                  <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-orange-500 h-full rounded-full transition-all duration-300" style={{ width: `${displayCaloriesPercent}%` }}></div>
-                  </div>
-                </div>
-
-                {/* Protein */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[9px] font-bold font-mono">
-                    <span className="text-slate-400">Protein</span>
-                    <span className="text-teal-400">{displayProtein.toFixed(1)}g / {proteinGoal}g</span>
-                  </div>
-                  <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-teal-500 h-full rounded-full transition-all duration-300" style={{ width: `${displayProteinPercent}%` }}></div>
-                  </div>
-                </div>
-
-                {/* Carbs */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[9px] font-bold font-mono">
-                    <span className="text-slate-400">Carbs</span>
-                    <span className="text-indigo-400">{displayCarbs.toFixed(1)}g / {carbsGoal}g</span>
-                  </div>
-                  <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-indigo-500 h-full rounded-full transition-all duration-300" style={{ width: `${displayCarbsPercent}%` }}></div>
-                  </div>
-                </div>
-
-                {/* Fats */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[9px] font-bold font-mono">
-                    <span className="text-slate-400">Fats</span>
-                    <span className="text-purple-400">{displayFats.toFixed(1)}g / {fatsGoal}g</span>
-                  </div>
-                  <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden">
-                    <div className="bg-purple-500 h-full rounded-full transition-all duration-300" style={{ width: `${displayFatsPercent}%` }}></div>
-                  </div>
+                  <Link
+                    href="/food"
+                    className="text-xs font-bold text-slate-300 hover:text-teal-400 flex items-center gap-1 transition-all"
+                  >
+                    <span>Log Nutrition</span>
+                    <ArrowUpRight size={14} />
+                  </Link>
                 </div>
               </div>
+            )}
 
-              <div className="border-t border-white/5 pt-3 mt-4 flex justify-between items-center">
-                <span className="text-[10px] text-slate-500 uppercase tracking-wider font-mono">
-                  {todayFood.length} meals logged today
-                </span>
-                <Link
-                  href="/food"
-                  className="text-xs font-bold text-slate-300 hover:text-teal-400 flex items-center gap-1 transition-all"
-                >
-                  <span>Log Nutrition</span>
-                  <ArrowUpRight size={14} />
-                </Link>
-              </div>
-            </div>
-
-            {/* Wellness Card */}
-            <div className="glass-card card-glow-indigo p-6 rounded-2xl border border-white/5 flex flex-col justify-between min-h-[220px]">
-              <div>
-                <div className="flex justify-between items-start">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-                    <Heart size={20} />
+            {/* Wellness Card (Visible only when Wellness module is enabled) */}
+            {modules.wellness && (
+              <div className="glass-card card-glow-indigo p-6 rounded-2xl border border-white/5 flex flex-col justify-between min-h-[220px]">
+                <div>
+                  <div className="flex justify-between items-start">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                      <Heart size={20} />
+                    </div>
+                    <span className="text-[10px] bg-indigo-950/40 border border-indigo-500/20 px-2.5 py-1 rounded-full text-indigo-400 font-bold font-mono">
+                      WELLNESS
+                    </span>
                   </div>
-                  <span className="text-[10px] bg-indigo-950/40 border border-indigo-500/20 px-2.5 py-1 rounded-full text-indigo-400 font-bold font-mono">
-                    WELLNESS
+
+                  <div className="mt-4">
+                    <h3 className="text-2xl font-black font-mono text-slate-100">
+                      {totalWorkoutHours} hrs <span className="text-sm font-medium text-slate-500">/ {avgSleep.toFixed(1)}h sleep</span>
+                    </h3>
+                    <p className="text-[10px] uppercase font-bold tracking-widest text-indigo-400 mt-1">
+                      Exercise & Sleep Summary ({getContextLabel()})
+                    </p>
+                  </div>
+                </div>
+
+                <div className="border-t border-white/5 pt-4 mt-6 flex justify-between items-center">
+                  <span className="text-[11px] text-slate-500 uppercase tracking-wider">
+                    {filteredExercises.length} sessions • {filteredSleep.length} sleep logs
                   </span>
-                </div>
-
-                <div className="mt-4">
-                  <h3 className="text-2xl font-black font-mono text-slate-100">
-                    {totalWorkoutHours} hrs <span className="text-sm font-medium text-slate-500">/ {avgSleep.toFixed(1)}h sleep</span>
-                  </h3>
-                  <p className="text-[10px] uppercase font-bold tracking-widest text-indigo-400 mt-1">
-                    Exercise & Sleep Summary ({getContextLabel()})
-                  </p>
+                  <Link
+                    href="/wellness"
+                    className="text-xs font-bold text-slate-300 hover:text-indigo-400 flex items-center gap-1 transition-all"
+                  >
+                    <span>Wellness Log</span>
+                    <ArrowUpRight size={14} />
+                  </Link>
                 </div>
               </div>
-
-              <div className="border-t border-white/5 pt-4 mt-6 flex justify-between items-center">
-                <span className="text-[11px] text-slate-500 uppercase tracking-wider">
-                  {filteredExercises.length} sessions • {filteredSleep.length} sleep logs
-                </span>
-                <Link
-                  href="/wellness"
-                  className="text-xs font-bold text-slate-300 hover:text-indigo-400 flex items-center gap-1 transition-all"
-                >
-                  <span>Wellness Log</span>
-                  <ArrowUpRight size={14} />
-                </Link>
-              </div>
-            </div>
+            )}
 
           </div>
 
           {/* Quick Shortcuts Section */}
           <div className="mt-12 glass-card p-8 rounded-2xl border border-white/5">
             <h3 className="text-sm font-black uppercase tracking-widest text-slate-200 mb-6">Quick Actions Console</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-              <Link
-                href="/learning"
-                className="mini-3d-card flex items-center justify-between p-4 rounded-xl cursor-pointer text-slate-300 light:text-slate-700 hover:text-indigo-400 light:hover:text-indigo-600 transition-all"
-              >
-                <div className="flex items-center gap-3">
-                  <BookOpen size={16} />
-                  <span className="text-xs font-bold uppercase tracking-wider">Start Study Timer</span>
-                </div>
-                <PlusCircle size={16} />
-              </Link>
+            <div className={`grid gap-4 ${
+              (2 + (modules.learning ? 1 : 0) + (modules.food ? 1 : 0) + (modules.wellness ? 1 : 0)) <= 2
+                ? "grid-cols-1 sm:grid-cols-2"
+                : (2 + (modules.learning ? 1 : 0) + (modules.food ? 1 : 0) + (modules.wellness ? 1 : 0)) === 3
+                ? "grid-cols-1 sm:grid-cols-3"
+                : (2 + (modules.learning ? 1 : 0) + (modules.food ? 1 : 0) + (modules.wellness ? 1 : 0)) === 4
+                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5"
+            }`}>
+              {modules.learning && (
+                <Link
+                  href="/learning"
+                  className="mini-3d-card flex items-center justify-between p-4 rounded-xl cursor-pointer text-slate-300 light:text-slate-700 hover:text-indigo-400 light:hover:text-indigo-600 transition-all"
+                >
+                  <div className="flex items-center gap-3">
+                    <BookOpen size={16} />
+                    <span className="text-xs font-bold uppercase tracking-wider">Start Study Timer</span>
+                  </div>
+                  <PlusCircle size={16} />
+                </Link>
+              )}
               <Link
                 href="/expenses"
                 className="mini-3d-card flex items-center justify-between p-4 rounded-xl cursor-pointer text-slate-300 light:text-slate-700 hover:text-purple-400 light:hover:text-purple-600 transition-all"
@@ -872,26 +898,30 @@ export default function DashboardPage() {
                 </div>
                 <PlusCircle size={16} />
               </Link>
-              <Link
-                href="/food"
-                className="mini-3d-card flex items-center justify-between p-4 rounded-xl cursor-pointer text-slate-300 light:text-slate-700 hover:text-teal-400 light:hover:text-teal-600 transition-all"
-              >
-                <div className="flex items-center gap-3">
-                  <Apple size={16} />
-                  <span className="text-xs font-bold uppercase tracking-wider">Add Protein Log</span>
-                </div>
-                <PlusCircle size={16} />
-              </Link>
-              <Link
-                href="/wellness"
-                className="mini-3d-card flex items-center justify-between p-4 rounded-xl cursor-pointer text-slate-300 light:text-slate-700 hover:text-red-400 light:hover:text-red-600 transition-all"
-              >
-                <div className="flex items-center gap-3">
-                  <Heart size={16} />
-                  <span className="text-xs font-bold uppercase tracking-wider">Log Wellness</span>
-                </div>
-                <PlusCircle size={16} />
-              </Link>
+              {modules.food && (
+                <Link
+                  href="/food"
+                  className="mini-3d-card flex items-center justify-between p-4 rounded-xl cursor-pointer text-slate-300 light:text-slate-700 hover:text-teal-400 light:hover:text-teal-600 transition-all"
+                >
+                  <div className="flex items-center gap-3">
+                    <Apple size={16} />
+                    <span className="text-xs font-bold uppercase tracking-wider">Add Protein Log</span>
+                  </div>
+                  <PlusCircle size={16} />
+                </Link>
+              )}
+              {modules.wellness && (
+                <Link
+                  href="/wellness"
+                  className="mini-3d-card flex items-center justify-between p-4 rounded-xl cursor-pointer text-slate-300 light:text-slate-700 hover:text-red-400 light:hover:text-red-600 transition-all"
+                >
+                  <div className="flex items-center gap-3">
+                    <Heart size={16} />
+                    <span className="text-xs font-bold uppercase tracking-wider">Log Wellness</span>
+                  </div>
+                  <PlusCircle size={16} />
+                </Link>
+              )}
               <Link
                 href="/dashboard/import"
                 className="mini-3d-card flex items-center justify-between p-4 rounded-xl cursor-pointer text-slate-300 light:text-slate-700 hover:text-indigo-400 light:hover:text-indigo-600 transition-all"
