@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Navigation from "@/components/Navigation";
-import SecretChatModal from "@/components/SecretChatModal";
 import { useModules } from "@/lib/useModules";
 import { 
   Activity, Moon, Trash2, Calendar, Award, Info, Loader2, Plus, Sparkles, 
@@ -281,7 +280,7 @@ export default function WellnessPage() {
 
     if (headerClickCountRef.current >= 3) {
       headerClickCountRef.current = 0;
-      setIsChatOpen(true);
+      window.dispatchEvent(new CustomEvent("open-secret-chat"));
     } else {
       headerClickTimerRef.current = setTimeout(() => {
         headerClickCountRef.current = 0;
@@ -1601,13 +1600,6 @@ export default function WellnessPage() {
       <footer className="relative z-10 w-full border-t border-white/5 py-4 text-center">
         <p className="text-[10px] uppercase tracking-widest text-slate-600">Personal Labs. Wellness tracker console</p>
       </footer>
-
-      {/* Stealth Secret Chat Modal */}
-      <SecretChatModal
-        isOpen={isChatOpen}
-        onClose={handleCloseChat}
-        onMessagesRead={handleMessagesRead}
-      />
     </div>
   );
 }

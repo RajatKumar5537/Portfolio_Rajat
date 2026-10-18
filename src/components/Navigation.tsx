@@ -10,6 +10,7 @@ import {
 import { useModules } from "@/lib/useModules";
 import { isAdminEmail } from "@/lib/admin";
 import ModuleSettingsModal from "@/components/ModuleSettingsModal";
+import SecretChatModal from "@/components/SecretChatModal";
 
 export default function Navigation() {
   const pathname = usePathname();
@@ -20,6 +21,63 @@ export default function Navigation() {
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  // Stealth Secret Chat Modal state & triple-click listener for Wellness navbar item
+  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const wellnessClickCountRef = useRef(0);
+  const wellnessClickTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Poll unread chat messages for badge display
+  const fetchUnreadChatCount = async () => {
+    try {
+      const res = await fetch("/api/chat/unread");
+      if (res.ok) {
+        const data = await res.json();
+        setUnreadChatCount(data.unreadCount || 0);
+      }
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    if (!session?.user) return;
+    fetchUnreadChatCount();
+    const interval = setInterval(fetchUnreadChatCount, 3000);
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") fetchUnreadChatCount();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [session?.user]);
+
+  // Listen for global custom event to open chat (e.g. from /wellness page title click)
+  useEffect(() => {
+    const handleOpenChat = () => setIsChatOpen(true);
+    window.addEventListener("open-secret-chat", handleOpenChat);
+    return () => window.removeEventListener("open-secret-chat", handleOpenChat);
+  }, []);
+
+  const handleWellnessClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    wellnessClickCountRef.current += 1;
+    if (wellnessClickTimerRef.current) clearTimeout(wellnessClickTimerRef.current);
+
+    if (wellnessClickCountRef.current >= 3) {
+      e.preventDefault();
+      wellnessClickCountRef.current = 0;
+      setIsChatOpen(true);
+    } else {
+      // If user is already on /wellness, prevent redundant reload/scroll jumps while clicking
+      if (pathname === "/wellness") {
+        e.preventDefault();
+      }
+      wellnessClickTimerRef.current = setTimeout(() => {
+        wellnessClickCountRef.current = 0;
+      }, 1500);
+    }
+  };
 
   // Global persistent study stopwatch widget states
   const [stopwatchActive, setStopwatchActive] = useState(false);
@@ -194,17 +252,25 @@ export default function Navigation() {
         <nav className="flex items-center gap-1 sm:gap-2">
           {links.map((link) => {
             const isActive = pathname === link.href;
+            const isWellness = link.key === "wellness";
 
             return (
               <Link
                 key={link.href}
                 href={link.href}
+                onClick={isWellness ? handleWellnessClick : undefined}
                 className={`flex items-center gap-1 px-1.5 py-1 sm:px-3 sm:py-1.5 rounded-xl text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-all nav-link ${
                   isActive ? "nav-link-active" : ""
-                }`}
+                } ${isWellness && unreadChatCount > 0 ? "text-amber-400 font-black animate-pulse" : ""}`}
+                title={isWellness ? "Wellness Tracker (Triple-click for Secret Chat)" : link.label}
               >
                 {link.icon}
                 <span className="hidden md:inline">{link.label}</span>
+                {isWellness && unreadChatCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 text-[9px] font-black text-white bg-amber-500 rounded-full shadow animate-pulse font-mono">
+                    {unreadChatCount}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -337,6 +403,13 @@ export default function Navigation() {
     <ModuleSettingsModal
       isOpen={showSettingsModal}
       onClose={() => setShowSettingsModal(false)}
+    />
+
+    {/* Stealth Secret Chat Modal */}
+    <SecretChatModal
+      isOpen={isChatOpen}
+      onClose={() => setIsChatOpen(false)}
+      onMessagesRead={fetchUnreadChatCount}
     />
   </>
   );
