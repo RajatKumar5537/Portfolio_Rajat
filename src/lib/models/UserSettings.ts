@@ -17,6 +17,7 @@ const UserSettingsSchema = new Schema(
       learning: { type: Boolean, default: false },
       food: { type: Boolean, default: false },
       wellness: { type: Boolean, default: false },
+      wealth: { type: Boolean, default: false },
     },
     pfSettings: {
       enabled: { type: Boolean, default: false },

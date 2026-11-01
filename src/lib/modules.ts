@@ -3,6 +3,7 @@ export interface ModuleSettings {
   learning: boolean;
   food: boolean;
   wellness: boolean;
+  wealth: boolean; // Wealth, SIP & Provident Fund Hub
 }
 
 export const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
@@ -10,6 +11,7 @@ export const DEFAULT_MODULE_SETTINGS: ModuleSettings = {
   learning: false,
   food: false,
   wellness: false,
+  wealth: false,
 };
 
 export const MODULE_STORAGE_KEY_PREFIX = "feature_modules_";
@@ -26,6 +28,7 @@ export function getLocalModuleSettings(userId?: string): ModuleSettings {
         learning: Boolean(parsed.learning),
         food: Boolean(parsed.food),
         wellness: Boolean(parsed.wellness),
+        wealth: Boolean(parsed.wealth),
       };
     } catch {
       // ignore
@@ -42,6 +45,7 @@ export function saveLocalModuleSettings(userId: string | undefined, settings: Mo
     learning: Boolean(settings.learning),
     food: Boolean(settings.food),
     wellness: Boolean(settings.wellness),
+    wealth: Boolean(settings.wealth),
   };
   localStorage.setItem(key, JSON.stringify(payload));
   window.dispatchEvent(new CustomEvent("modules-changed", { detail: payload }));

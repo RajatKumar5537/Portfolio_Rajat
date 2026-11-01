@@ -84,6 +84,7 @@ export async function GET() {
         learning: Boolean(isRajatUser),
         food: Boolean(isRajatUser),
         wellness: Boolean(isRajatUser),
+        wealth: Boolean(isRajatUser),
       };
 
       settings = await UserSettings.create({
@@ -108,6 +109,7 @@ export async function GET() {
         learning: Boolean(hasStudy || isRajatUser),
         food: Boolean(hasFood || isRajatUser),
         wellness: Boolean(hasWellness || isRajatUser),
+        wealth: Boolean(settings?.pfSettings?.enabled || isRajatUser),
       };
       await settings.save();
     }
@@ -155,6 +157,7 @@ export async function POST(req: Request) {
         learning: Boolean(enabledModules.learning),
         food: Boolean(enabledModules.food),
         wellness: Boolean(enabledModules.wellness),
+        wealth: Boolean(enabledModules.wealth),
       };
     }
 

@@ -594,7 +594,7 @@ export default function DashboardPage() {
                 badge: totalIncome > 0 ? `${currentPeriodNet >= 0 ? "+" : ""}${((currentPeriodNet / totalIncome) * 100).toFixed(1)}%` : (previousBalance !== 0 ? "Rollover" : undefined),
                 color: currentPeriodNet >= 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"
               },
-              ...(pfSettings.enabled ? [{
+              ...((modules.wealth && pfSettings.enabled) ? [{
                 key: "pf",
                 label: "Provident Fund (PF)",
                 value: `₹${totalAccumulatedPF.toLocaleString()}`,

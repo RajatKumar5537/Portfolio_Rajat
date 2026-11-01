@@ -5,9 +5,9 @@ import bcrypt from "bcryptjs";
 
 export async function POST(req: Request) {
   try {
-    const { name, email, password, inviteCode, securityPin } = await req.json();
+    const { name, email, password, securityPin } = await req.json();
 
-    if (!name || !email || !password || !inviteCode || !securityPin) {
+    if (!name || !email || !password || !securityPin) {
       return NextResponse.json(
         { error: "All fields are required (including Security PIN)" },
         { status: 400 }
@@ -18,15 +18,6 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "Security PIN must be a 4 to 6 digit number" },
         { status: 400 }
-      );
-    }
-
-    // Enforce strict registration check via environment invite code
-    const systemInviteCode = process.env.REGISTRATION_INVITE_CODE;
-    if (!systemInviteCode || inviteCode !== systemInviteCode) {
-      return NextResponse.json(
-        { error: "Invalid registration invite code. Access denied." },
-        { status: 403 }
       );
     }
 

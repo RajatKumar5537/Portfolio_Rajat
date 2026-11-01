@@ -935,6 +935,29 @@ input[type="date"]::-webkit-date-and-time-value {
     0 8px 20px rgba(99, 102, 241, 0.08) !important;
 }
 
+/* Statement Report Screen & Print Shared Styles */
+.statement-kpi-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 12px !important;
+}
+@media (min-width: 640px) {
+  .statement-kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  }
+}
+
+.statement-year-grid {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 12px !important;
+}
+@media (min-width: 768px) {
+  .statement-year-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
 /* Print Styles for Multi-Page Statement Export */
 @media print {
   @page {
@@ -1020,12 +1043,54 @@ input[type="date"]::-webkit-date-and-time-value {
     box-shadow: none !important;
   }
 
-  /* Ensure text & titles are crisp dark on white */
-  #printable-statement * {
+  /* Summary KPI cards in print: 5 columns in 1 crisp row */
+  #printable-statement .statement-kpi-grid {
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    margin-bottom: 8px !important;
+  }
+
+  #printable-statement .statement-kpi-card {
+    border: 1px solid #cbd5e1 !important;
+    background-color: #f8fafc !important;
+    padding: 6px 6px !important;
+    border-radius: 6px !important;
+  }
+
+  #printable-statement .statement-kpi-card span {
+    color: #475569 !important;
+    font-size: 7.5px !important;
+    font-weight: 700 !important;
+    text-transform: uppercase !important;
+  }
+
+  #printable-statement .statement-kpi-card p {
     color: #0f172a !important;
-    background-color: transparent !important;
-    box-shadow: none !important;
-    text-shadow: none !important;
+    font-size: 11px !important;
+    font-weight: 800 !important;
+    margin-top: 2px !important;
+  }
+
+  /* Savings Rollover Formula banner in print */
+  #printable-statement .statement-formula-banner {
+    border: 1px solid #cbd5e1 !important;
+    background-color: #f8fafc !important;
+    padding: 4px 8px !important;
+    border-radius: 6px !important;
+    font-size: 8.5px !important;
+    margin-bottom: 8px !important;
+  }
+
+  /* Year side-by-side grid */
+  #printable-statement .statement-year-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
   }
 
   /* Table Container and Multi-page Pagination */
@@ -1038,6 +1103,7 @@ input[type="date"]::-webkit-date-and-time-value {
     overflow: visible !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 6px !important;
+    background-color: #ffffff !important;
   }
 
   #printable-statement table {
@@ -1055,9 +1121,9 @@ input[type="date"]::-webkit-date-and-time-value {
     background-color: #f1f5f9 !important;
     color: #334155 !important;
     font-weight: 700 !important;
-    border-bottom: 2px solid #cbd5e1 !important;
-    padding: 6px 8px !important;
-    font-size: 10px !important;
+    border-bottom: 1px solid #cbd5e1 !important;
+    padding: 4px 6px !important;
+    font-size: 9px !important;
   }
 
   #printable-statement tbody tr {
@@ -1065,58 +1131,56 @@ input[type="date"]::-webkit-date-and-time-value {
     break-inside: avoid !important;
     page-break-after: auto !important;
     break-after: auto !important;
-    border-bottom: 1px solid #e2e8f0 !important;
+    border-bottom: 1px solid #f1f5f9 !important;
+  }
+
+  #printable-statement tbody tr:nth-child(even) {
+    background-color: #f8fafc !important;
   }
 
   #printable-statement tbody td {
-    padding: 5px 8px !important;
-    font-size: 10px !important;
+    padding: 3.5px 6px !important;
+    font-size: 9px !important;
     color: #0f172a !important;
   }
 
+  /* Footer on detailed table only once at the end */
   #printable-statement tfoot {
-    display: table-footer-group !important;
+    display: table-row-group !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
   }
 
   #printable-statement tfoot tr {
     border-top: 2px solid #cbd5e1 !important;
-    background-color: #f8fafc !important;
+    background-color: #f1f5f9 !important;
     font-weight: 800 !important;
   }
 
   #printable-statement tfoot td {
-    padding: 8px 8px !important;
-    font-size: 11px !important;
+    padding: 6px 6px !important;
+    font-size: 9.5px !important;
   }
 
-  /* Summary KPI cards in print */
-  #printable-statement .statement-kpi-grid {
-    display: grid !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-    page-break-inside: avoid !important;
-    break-inside: avoid !important;
-    margin-bottom: 12px !important;
+  /* Page break for Detailed Transaction Logs so Page 1 is purely Executive Summary */
+  #printable-statement .statement-detailed-section {
+    page-break-before: always !important;
+    break-before: page !important;
+    margin-top: 0 !important;
+    padding-top: 0 !important;
   }
 
-  #printable-statement .statement-kpi-card {
-    border: 1px solid #cbd5e1 !important;
-    background-color: #f8fafc !important;
-    padding: 6px 8px !important;
-    border-radius: 6px !important;
+  /* Tags in print */
+  .print-expense-tag {
+    background-color: #fef2f2 !important;
+    color: #991b1b !important;
+    border: 1px solid #fca5a5 !important;
   }
 
-  #printable-statement .statement-kpi-card span {
-    color: #64748b !important;
-    font-size: 8px !important;
-  }
-
-  #printable-statement .statement-kpi-card p {
-    color: #0f172a !important;
-    font-size: 13px !important;
-    font-weight: 800 !important;
+  .print-income-tag {
+    background-color: #f0fdf4 !important;
+    color: #166534 !important;
+    border: 1px solid #86efac !important;
   }
 }
 

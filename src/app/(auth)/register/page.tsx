@@ -11,7 +11,6 @@ export default function RegisterPage() {
     name: "",
     email: "",
     password: "",
-    inviteCode: "",
     securityPin: "",
   });
   const [error, setError] = useState("");
@@ -46,7 +45,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.email || !formData.password || !formData.inviteCode || !formData.securityPin) {
+    if (!formData.name || !formData.email || !formData.password || !formData.securityPin) {
       setError("Please fill out all fields.");
       return;
     }
@@ -195,25 +194,6 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[10px] uppercase font-bold tracking-widest text-indigo-400">
-              System Invite Code
-            </label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-600">
-                <ShieldCheck size={16} />
-              </span>
-              <input
-                type="text"
-                name="inviteCode"
-                value={formData.inviteCode}
-                onChange={handleChange}
-                placeholder="Enter invite authorization code"
-                className="w-full bg-white/[0.02] border border-white/5 focus:border-indigo-500/50 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-200 placeholder-slate-600 outline-none transition-all"
-                required
-              />
-            </div>
-          </div>
 
           <div className="space-y-1">
             <label className="text-[10px] uppercase font-bold tracking-widest text-indigo-400">

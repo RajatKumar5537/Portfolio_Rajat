@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import Navigation from "@/components/Navigation";
+import { useModules } from "@/lib/useModules";
 import { AmountPeriodEditor, PfPeriodEditor } from "@/components/DeductionPeriodsEditor";
 import {
   accumulateAmounts,
@@ -23,7 +24,8 @@ import {
   Plus, Sparkles, TrendingDown, TrendingUp, Wallet, ChevronLeft, ChevronRight,
   Pencil, Check, X, Download, FileSpreadsheet, Printer, ChevronDown, Search,
   PieChart, Percent, Info, Layers, ArrowRight, Shield, Coins, Building,
-  AlertTriangle, SlidersHorizontal, Landmark, PiggyBank, Settings2
+  AlertTriangle, SlidersHorizontal, Landmark, PiggyBank, Settings2,
+  Share2, Copy, Lock, ExternalLink, CheckCircle2, RotateCcw
 } from "lucide-react";
 
 function WealthSliceTable({
@@ -184,6 +186,7 @@ function LedgerWindowTable({
 
 export default function ExpensesPage() {
   const { data: session } = useSession();
+  const { modules, updateModule } = useModules();
   const userEmailLower = session?.user?.email?.toLowerCase();
   const isRajat = userEmailLower === "kumarrajatpradhan5537@gmail.com" || userEmailLower === "kumarrajatpradhan5364@gmail.com";
   const userIdentifier = (session?.user as any)?.id || session?.user?.email || "guest";
@@ -203,7 +206,17 @@ export default function ExpensesPage() {
   const [showStatementModal, setShowStatementModal] = useState(false);
   const [statementScope, setStatementScope] = useState<"current" | "all">("current");
   const [statementType, setStatementType] = useState<"All" | "Income" | "Expense">("All");
+  const [statementMonth, setStatementMonth] = useState<string>("all");
   const exportDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Share Protected Report Link state
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [sharePassword, setSharePassword] = useState("");
+  const [shareExpiresIn, setShareExpiresIn] = useState<string>("30");
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareResult, setShareResult] = useState<{ url: string; password: string } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedMessage, setCopiedMessage] = useState(false);
 
   // Category Budgets State & Modal
   const [categoryBudgets, setCategoryBudgets] = useState<{ [key: string]: number }>({});
@@ -489,6 +502,9 @@ export default function ExpensesPage() {
     setPfSettings(newPf);
     setPfForm(newPf);
     localStorage.setItem(pfKey, JSON.stringify(newPf));
+    if (newPf.enabled && !modules.wealth) {
+      updateModule("wealth", true);
+    }
     setShowPfModal(false);
 
     try {
@@ -1025,7 +1041,11 @@ export default function ExpensesPage() {
   );
 
   // Helper to extract transactions for export / statement
-  const getExportData = (scope: "current" | "all", customType?: "All" | "Income" | "Expense") => {
+  const getExportData = (
+    scope: "current" | "all",
+    customType?: "All" | "Income" | "Expense",
+    selectedMonthFilter: string = statementMonth
+  ) => {
     let list = expenses;
     if (scope === "current") {
       list = monthlyExpenses;
@@ -1067,8 +1087,98 @@ export default function ExpensesPage() {
       targetName += ` (${typeToFilter}s)`;
     }
 
+    // 1. Group transactions into Month-wise and Year-wise breakdown (from the full scoped sorted list)
+    const yearMap = new Map<number, Map<string, {
+      year: number;
+      monthIndex: number;
+      monthKey: string; // e.g. "2026-11"
+      monthName: string; // "Nov"
+      monthFullName: string; // "November"
+      label: string; // "Nov 2026"
+      income: number;
+      expense: number;
+      net: number;
+      count: number;
+    }>>();
+
+    sorted.forEach((tx) => {
+      const txDate = parseTxDate(tx.date);
+      const y = txDate.year;
+      const m = txDate.month;
+      const monthKey = `${y}-${String(m + 1).padStart(2, "0")}`;
+      const mName = months[m] ? months[m].slice(0, 3) : `M${m + 1}`;
+      const mFullName = months[m] || `Month ${m + 1}`;
+
+      if (!yearMap.has(y)) {
+        yearMap.set(y, new Map());
+      }
+      const mMap = yearMap.get(y)!;
+      if (!mMap.has(monthKey)) {
+        mMap.set(monthKey, {
+          year: y,
+          monthIndex: m,
+          monthKey,
+          monthName: mName,
+          monthFullName: mFullName,
+          label: `${mName} ${y}`,
+          income: 0,
+          expense: 0,
+          net: 0,
+          count: 0,
+        });
+      }
+      const mStat = mMap.get(monthKey)!;
+      const amt = Number(tx.amount) || 0;
+      if (tx.type === "Income") {
+        mStat.income += amt;
+      } else {
+        mStat.expense += amt;
+      }
+      mStat.net = mStat.income - mStat.expense;
+      mStat.count += 1;
+    });
+
+    const yearlyBreakdown = Array.from(yearMap.entries())
+      .sort(([yA], [yB]) => yB - yA)
+      .map(([year, mMap]) => {
+        // Sort months descending (e.g. Nov, Oct, Sep, Aug, ...)
+        const monthsList = Array.from(mMap.values()).sort((a, b) => b.monthIndex - a.monthIndex);
+        const yearIncome = monthsList.reduce((acc, curr) => acc + curr.income, 0);
+        const yearExpense = monthsList.reduce((acc, curr) => acc + curr.expense, 0);
+        return {
+          year,
+          months: monthsList,
+          totalIncome: yearIncome,
+          totalExpense: yearExpense,
+          net: yearIncome - yearExpense,
+          totalCount: monthsList.reduce((acc, curr) => acc + curr.count, 0),
+        };
+      });
+
+    // Flat options list of all months for the selector dropdown
+    const allMonthsOptions = yearlyBreakdown.flatMap((yg) =>
+      yg.months.map((m) => ({
+        key: m.monthKey,
+        label: m.label,
+        count: m.count,
+        year: yg.year,
+        income: m.income,
+        expense: m.expense,
+        net: m.net,
+      }))
+    );
+
+    // 2. Filter transactions if a specific month is selected
+    const isMonthFiltered = Boolean(selectedMonthFilter && selectedMonthFilter !== "all");
+    const activeTransactions = isMonthFiltered
+      ? sorted.filter((tx) => parseTxDate(tx.date).dateStr.startsWith(selectedMonthFilter))
+      : sorted;
+
     let periodLabel = getContextLabel();
-    if (scope === "all") {
+    if (isMonthFiltered) {
+      const matchOpt = allMonthsOptions.find((o) => o.key === selectedMonthFilter);
+      periodLabel = matchOpt ? `${matchOpt.label} (Filtered Month)` : selectedMonthFilter;
+    } else if (scope === "all") {
       if (sorted.length > 0) {
         const oldestDate = new Date(sorted[sorted.length - 1].date);
         const newestDate = new Date(sorted[0].date);
@@ -1086,29 +1196,40 @@ export default function ExpensesPage() {
       }
     }
 
-    const totalExp = sorted
+    const totalExp = activeTransactions
       .filter((e) => e.type === "Expense")
       .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-    const totalInc = sorted
+    const totalInc = activeTransactions
       .filter((e) => e.type === "Income")
       .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
     const netBal = totalInc - totalExp;
 
-    const prevList = scope === "current" ? previousExpenses : [];
-    const openingBal = prevList
-      .filter((e) => e.type === "Income")
-      .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) -
-      prevList
-        .filter((e) => e.type === "Expense")
-        .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+    let openingBal = 0;
+    if (isMonthFiltered) {
+      const priorToMonth = expenses.filter(
+        (exp) => parseTxDate(exp.date).dateStr < `${selectedMonthFilter}-01`
+      );
+      openingBal =
+        priorToMonth.filter((e) => e.type === "Income").reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) -
+        priorToMonth.filter((e) => e.type === "Expense").reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+    } else {
+      const prevList = scope === "current" ? previousExpenses : [];
+      openingBal =
+        prevList
+          .filter((e) => e.type === "Income")
+          .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0) -
+        prevList
+          .filter((e) => e.type === "Expense")
+          .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
+    }
     const cumulativeBal = openingBal + netBal;
 
-    const exportCategories = Array.from(new Set(sorted.map((e) => e.category).filter(Boolean))) as string[];
+    const exportCategories = Array.from(new Set(activeTransactions.map((e) => e.category).filter(Boolean))) as string[];
     const categoryBreakdown = exportCategories.map((cat) => {
-      const spent = sorted
+      const spent = activeTransactions
         .filter((e) => e.type === "Expense" && sameCategory(e.category, cat))
         .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
-      const receivedAmt = sorted
+      const receivedAmt = activeTransactions
         .filter((e) => e.type === "Income" && sameCategory(e.category, cat))
         .reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
       return {
@@ -1125,19 +1246,28 @@ export default function ExpensesPage() {
       targetName,
       typeFilter: typeToFilter,
       periodLabel,
-      transactions: sorted,
-      totalCount: sorted.length,
+      transactions: activeTransactions,
+      allScopedTransactions: sorted,
+      totalCount: activeTransactions.length,
       totalExpense: totalExp,
       totalIncome: totalInc,
       netBalance: netBal,
       openingBalance: openingBal,
       cumulativeBalance: cumulativeBal,
       categoryBreakdown,
+      yearlyBreakdown,
+      allMonthsOptions,
+      isMonthFiltered,
+      selectedMonthFilter,
     };
   };
 
-  const handleExportExcel = (scope: "current" | "all", customType: "All" | "Income" | "Expense" = statementType) => {
-    const data = getExportData(scope, customType);
+  const handleExportExcel = (
+    scope: "current" | "all",
+    customType: "All" | "Income" | "Expense" = statementType,
+    customMonth: string = statementMonth
+  ) => {
+    const data = getExportData(scope, customType, customMonth);
     if (data.transactions.length === 0) {
       alert(`No transactions found for ${data.targetName} (${data.periodLabel}).`);
       return;
@@ -1160,9 +1290,27 @@ export default function ExpensesPage() {
       ["Closing / Total Savings Pool (INR):", data.cumulativeBalance],
       ["Savings Rollover Formula:", `Previous (₹${data.openingBalance}) + Current Net (₹${data.netBalance}) = Closing Savings (₹${data.cumulativeBalance})`],
       [],
-      ["CATEGORY RECEIVED & EXPENSE BREAKDOWN"],
-      ["Category Name", "Received (INR)", "Expense (INR)", "Net Received − Expense (INR)", "% of Total Expenses"]
+      ["MONTH-WISE RECEIVED & EXPENSE BREAKDOWN"],
+      ["Year / Month", "Received (INR)", "Expense (INR)", "Net Balance (INR)", "Transactions"]
     ];
+
+    data.yearlyBreakdown.forEach((yg) => {
+      wsData.push([`--- Calendar Year ${yg.year} ---`, "", "", "", ""]);
+      yg.months.forEach((m) => {
+        wsData.push([
+          m.label,
+          m.income,
+          m.expense,
+          m.net,
+          m.count
+        ]);
+      });
+      wsData.push([`${yg.year} Total`, yg.totalIncome, yg.totalExpense, yg.net, yg.totalCount]);
+    });
+
+    wsData.push([]);
+    wsData.push(["CATEGORY RECEIVED & EXPENSE BREAKDOWN"]);
+    wsData.push(["Category Name", "Received (INR)", "Expense (INR)", "Net Received − Expense (INR)", "% of Total Expenses"]);
 
     data.categoryBreakdown.forEach((cat) => {
       wsData.push([
@@ -1204,23 +1352,28 @@ export default function ExpensesPage() {
 
     // Set Column Widths
     ws["!cols"] = [
-      { wch: 18 }, // Date / Category
+      { wch: 22 }, // Date / Category / Year-Month
       { wch: 40 }, // Description / Expense
       { wch: 22 }, // Category / % Expenses
-      { wch: 18 }, // Type / % Income
+      { wch: 20 }, // Type / Net
       { wch: 18 }  // Amount
     ];
 
     const safeSheetName = (data.targetName.replace(/[^a-zA-Z0-9]/g, "_").slice(0, 25) || "Statement");
     XLSX.utils.book_append_sheet(wb, ws, safeSheetName);
 
-    const safeFileName = `${data.targetName.replace(/\s+/g, "_")}_Statement_${scope === "all" ? "AllTime" : "Range"}_${new Date().toISOString().split("T")[0]}.xlsx`;
+    const monthSuffix = customMonth && customMonth !== "all" ? `_${customMonth}` : "";
+    const safeFileName = `${data.targetName.replace(/\s+/g, "_")}_Statement_${scope === "all" ? "AllTime" : "Range"}${monthSuffix}_${new Date().toISOString().split("T")[0]}.xlsx`;
     XLSX.writeFile(wb, safeFileName);
     setShowExportDropdown(false);
   };
 
-  const handleExportCSV = (scope: "current" | "all", customType: "All" | "Income" | "Expense" = statementType) => {
-    const data = getExportData(scope, customType);
+  const handleExportCSV = (
+    scope: "current" | "all",
+    customType: "All" | "Income" | "Expense" = statementType,
+    customMonth: string = statementMonth
+  ) => {
+    const data = getExportData(scope, customType, customMonth);
     if (data.transactions.length === 0) {
       alert(`No transactions found for ${data.targetName} (${data.periodLabel}).`);
       return;
@@ -1236,6 +1389,11 @@ export default function ExpensesPage() {
       const amt = tx.type === "Income" ? Number(tx.amount) : -Number(tx.amount);
       return [dateFormatted, desc, cat, type, amt].join(",");
     });
+
+    const monthLines = data.yearlyBreakdown.flatMap((yg) => [
+      `# Year ${yg.year} Total: Received ₹${yg.totalIncome}, Expense ₹${yg.totalExpense}, Net ₹${yg.net} (${yg.totalCount} txns)`,
+      ...yg.months.map((m) => `#   ${m.label}: Received ₹${m.income}, Expense ₹${m.expense}, Net ₹${m.net} (${m.count} txns)`)
+    ]).join("\n");
 
     const categoryLines = data.categoryBreakdown.map(
       (c) => `# Category: ${c.category}, Received: ₹${c.received || 0}, Expense: ₹${c.total}, Net: ₹${c.net ?? (c.received || 0) - c.total}`
@@ -1253,6 +1411,8 @@ export default function ExpensesPage() {
       `# Current Period Net: ₹${data.netBalance}`,
       `# Closing Total Savings Pool: ₹${data.cumulativeBalance}`,
       `# Equation: Previous (₹${data.openingBalance}) + Current Net (₹${data.netBalance}) = Closing Savings (₹${data.cumulativeBalance})`,
+      `# --- Month-Wise Breakdown ---`,
+      monthLines,
       `# --- Category Spend Distribution ---`,
       categoryLines,
       ``
@@ -1262,11 +1422,65 @@ export default function ExpensesPage() {
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    const safeFileName = `${data.targetName.replace(/\s+/g, "_")}_Statement_${scope === "all" ? "AllTime" : "Range"}_${new Date().toISOString().split("T")[0]}.csv`;
+    const monthSuffix = customMonth && customMonth !== "all" ? `_${customMonth}` : "";
+    const safeFileName = `${data.targetName.replace(/\s+/g, "_")}_Statement_${scope === "all" ? "AllTime" : "Range"}${monthSuffix}_${new Date().toISOString().split("T")[0]}.csv`;
     link.setAttribute("href", url);
     link.setAttribute("download", safeFileName);
     link.click();
     setShowExportDropdown(false);
+  };
+
+  const handleOpenShareModal = (targetScope?: "current" | "all", targetMonth?: string) => {
+    if (targetScope) setStatementScope(targetScope);
+    if (targetMonth) setStatementMonth(targetMonth);
+    const randomPin = Math.floor(100000 + Math.random() * 900000).toString();
+    setSharePassword(randomPin);
+    setShareResult(null);
+    setCopiedLink(false);
+    setCopiedMessage(false);
+    setShowExportDropdown(false);
+    setShowShareModal(true);
+  };
+
+  const handleCreateShareLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sharePassword || sharePassword.trim().length < 3) {
+      alert("Password must be at least 3 characters.");
+      return;
+    }
+
+    setShareLoading(true);
+    try {
+      const data = getExportData(statementScope, statementType, statementMonth);
+      const res = await fetch("/api/reports/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password: sharePassword.trim(),
+          reportData: data,
+          scope: statementScope,
+          statementType,
+          statementMonth,
+          expiresInDays: shareExpiresIn === "never" ? null : parseInt(shareExpiresIn, 10),
+          title: `${data.targetName} - Transaction Statement`,
+        }),
+      });
+
+      const resData = await res.json();
+      if (!res.ok) {
+        throw new Error(resData.error || "Failed to generate share link");
+      }
+
+      const fullUrl = `${window.location.origin}${resData.sharePath}`;
+      setShareResult({
+        url: fullUrl,
+        password: sharePassword.trim(),
+      });
+    } catch (err: any) {
+      alert(err.message || "Failed to create share link.");
+    } finally {
+      setShareLoading(false);
+    }
   };
 
   const activeCategories = form.type === "Income"
@@ -1307,15 +1521,30 @@ export default function ExpensesPage() {
                   <span>Budgets {overBudgetCategories.length > 0 && `(${overBudgetCategories.length} Alert)`}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setShowPfModal(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500/10 hover:bg-teal-500/20 text-teal-400 border border-teal-500/20 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer shadow-sm"
-                  title="Configure Provident Fund (PF) and SIP settings"
-                >
-                  <PiggyBank size={12} className="text-teal-400" />
-                  <span>PF & Wealth</span>
-                </button>
+                {modules.wealth ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowPfModal(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500/10 hover:bg-teal-500/20 text-teal-400 border border-teal-500/20 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer shadow-sm"
+                    title="Configure Provident Fund (PF) and SIP settings"
+                  >
+                    <PiggyBank size={12} className="text-teal-400" />
+                    <span>PF & Wealth</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateModule("wealth", true);
+                      setShowPfModal(true);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-white/[0.03] hover:bg-teal-500/10 text-slate-500 hover:text-teal-400 border border-slate-200 dark:border-white/10 hover:border-teal-500/30 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer"
+                    title="Enable Wealth, SIP & Provident Fund Hub"
+                  >
+                    <Landmark size={12} />
+                    <span>+ Wealth & PF</span>
+                  </button>
+                )}
               </div>
 
               {/* Premium 3D Floating Mode selector bar */}
@@ -1639,8 +1868,9 @@ export default function ExpensesPage() {
           </div>
 
           {/* ── 🏛️ WEALTH, INVESTMENTS & PROVIDENT FUND (PF) HUB ── */}
-          <div className="glass-card card-glow-teal p-5 rounded-2xl border border-teal-200 dark:border-teal-500/20 mb-8 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-white/5 pb-3">
+          {modules.wealth && (
+            <div className="glass-card card-glow-teal p-5 rounded-2xl border border-teal-200 dark:border-teal-500/20 mb-8 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-white/5 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-teal-500/10 border border-teal-500/20 text-teal-600 dark:text-teal-400">
                   <Landmark size={18} />
@@ -1927,6 +2157,7 @@ export default function ExpensesPage() {
               </div>
             )}
           </div>
+          )}
           {/* ── Visual Category & Share Allocation Bar & Rolling Savings Info Banner ── */}
           <div className="glass-card p-5 rounded-2xl border border-white/5 mb-8 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/5 pb-3">
@@ -2375,6 +2606,19 @@ export default function ExpensesPage() {
                                 <span>Statement & Print / PDF</span>
                               </div>
                             </button>
+
+                            {/* Share Protected Link */}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenShareModal("current")}
+                              className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider text-teal-400 hover:bg-teal-500/10 transition-all text-left cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2">
+                                <Share2 size={13} className="text-teal-400 flex-shrink-0" />
+                                <span>Share Protected Link</span>
+                              </div>
+                              <span className="text-[8px] font-mono text-teal-400/80">PIN</span>
+                            </button>
                           </div>
                         </div>
                       )}
@@ -2545,27 +2789,39 @@ export default function ExpensesPage() {
         {/* ── DETAILED STATEMENT & PRINT / PDF MODAL ── */}
 
         {showStatementModal && (() => {
-          const stmtData = getExportData(statementScope, statementType);
+          const stmtData = getExportData(statementScope, statementType, statementMonth);
+          const fmtCurrency = (val: number, withPlus: boolean = false) => {
+            const num = Number(val) || 0;
+            if (num < 0) return `-₹${Math.abs(num).toLocaleString()}`;
+            if (withPlus && num > 0) return `+₹${num.toLocaleString()}`;
+            return `₹${num.toLocaleString()}`;
+          };
           return (
             <div className="statement-modal-overlay fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md overflow-y-auto">
               <div className="statement-modal-card relative w-full max-w-4xl bg-[#0c0c16] light:bg-white border border-white/10 light:border-slate-200 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
                 {/* Modal Top Action Header */}
                 <div className="no-print flex flex-wrap items-center justify-between gap-3 p-4 border-b border-white/10 light:border-slate-200 bg-white/[0.02] light:bg-slate-50">
-                  <div className="flex items-center gap-2">
-                    <span className="p-1.5 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
-                      <FileSpreadsheet size={16} />
+                  <div className="flex items-center gap-2.5">
+                    <span className="p-2 rounded-xl bg-gradient-to-tr from-indigo-500/20 to-purple-500/20 border border-indigo-500/30 text-indigo-400 shadow-inner">
+                      <FileSpreadsheet size={18} />
                     </span>
                     <div>
                       <h3 className="text-xs font-black uppercase tracking-widest text-slate-200 light:text-slate-800">
                         Transaction Statement
                       </h3>
-                      <p className="text-[9px] uppercase tracking-wider text-slate-500 light:text-slate-400">
-                        Detailed breakdown for {stmtData.targetName}
-                      </p>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-[9px] uppercase tracking-wider text-slate-400 light:text-slate-500 font-semibold">
+                          Statement For:
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-amber-500/20 via-orange-500/15 to-yellow-500/20 border border-amber-400/50 text-amber-300 light:text-amber-900 font-black text-[11px] shadow-sm tracking-wide">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                          <span>👤 {stmtData.targetName}</span>
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* Filter Switches: Type & Scope */}
+                  {/* Filter Switches: Type, Scope & Month */}
                   <div className="flex flex-wrap items-center gap-2">
                     {/* Combined (All) vs Expense vs Income */}
                     <div className="flex bg-white/[0.03] light:bg-slate-200 border border-white/5 light:border-slate-300 p-0.5 rounded-lg">
@@ -2608,7 +2864,10 @@ export default function ExpensesPage() {
                     <div className="flex bg-white/[0.03] light:bg-slate-200 border border-white/5 light:border-slate-300 p-0.5 rounded-lg">
                       <button
                         type="button"
-                        onClick={() => setStatementScope("current")}
+                        onClick={() => {
+                          setStatementScope("current");
+                          setStatementMonth("all");
+                        }}
                         className={`px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider rounded-md transition-all cursor-pointer ${
                           statementScope === "current"
                             ? "bg-indigo-500/20 text-indigo-400 border border-indigo-500/30"
@@ -2619,7 +2878,10 @@ export default function ExpensesPage() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setStatementScope("all")}
+                        onClick={() => {
+                          setStatementScope("all");
+                          setStatementMonth("all");
+                        }}
                         className={`px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider rounded-md transition-all cursor-pointer ${
                           statementScope === "all"
                             ? "bg-indigo-500/20 text-indigo-400 border border-indigo-500/30"
@@ -2630,8 +2892,70 @@ export default function ExpensesPage() {
                       </button>
                     </div>
 
+                    {/* Month Filter Selector (Combined vs Specific Month) */}
+                    {stmtData.allMonthsOptions.length > 0 && (
+                      <div className="flex items-center gap-1 bg-white/[0.03] light:bg-slate-200 border border-white/5 light:border-slate-300 p-0.5 rounded-lg">
+                        <Calendar size={12} className="text-indigo-400 ml-1.5 flex-shrink-0" />
+                        <select
+                          value={statementMonth}
+                          onChange={(e) => setStatementMonth(e.target.value)}
+                          className="bg-transparent text-slate-300 light:text-slate-800 font-bold uppercase tracking-wider px-2 py-1 rounded cursor-pointer outline-none text-[9px] font-mono"
+                          title="Filter or Combine statement by Month"
+                        >
+                          <option value="all" className="bg-[#0c0c16] text-slate-200 font-bold">
+                            ALL MONTHS (COMBINED)
+                          </option>
+                          {stmtData.allMonthsOptions.map((opt) => (
+                            <option key={opt.key} value={opt.key} className="bg-[#0c0c16] text-slate-200 font-mono">
+                              {opt.label.toUpperCase()} ({opt.count} TXNS)
+                            </option>
+                          ))}
+                        </select>
+                        {statementMonth !== "all" && (
+                          <button
+                            type="button"
+                            onClick={() => setStatementMonth("all")}
+                            className="px-1.5 py-0.5 text-[8px] font-black bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 rounded cursor-pointer transition-all uppercase mr-0.5"
+                            title="Reset to All Months Combined"
+                          >
+                            All
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Clear All Filters Button */}
+                    {(statementMonth !== "all" || statementType !== "All") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setStatementMonth("all");
+                          setStatementType("All");
+                        }}
+                        className="flex items-center gap-1.5 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 light:text-amber-800 border border-amber-500/40 transition-all cursor-pointer shadow-sm animate-pulse"
+                        title="Clear all active statement filters"
+                      >
+                        <RotateCcw size={11} />
+                        <span>Clear Filters</span>
+                      </button>
+                    )}
+
+                    {/* Share Link button in modal top header */}
                     <button
-                      onClick={() => setShowStatementModal(false)}
+                      type="button"
+                      onClick={() => handleOpenShareModal()}
+                      className="flex items-center gap-1.5 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider rounded-lg bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 transition-all cursor-pointer shadow-sm"
+                      title="Create a password-protected shareable link for this report"
+                    >
+                      <Share2 size={12} />
+                      <span>Share Link</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        setShowStatementModal(false);
+                        setStatementMonth("all");
+                      }}
                       className="p-1.5 text-slate-400 hover:text-slate-200 rounded-lg hover:bg-white/5 transition-all cursor-pointer"
                     >
                       <X size={16} />
@@ -2643,14 +2967,14 @@ export default function ExpensesPage() {
                 <div className="overflow-y-auto p-6 space-y-6 flex-grow" id="printable-statement">
                   {/* Statement Paper Header */}
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-6 border-b border-white/10 light:border-slate-200">
-                    <div>
+                    <div className="space-y-1.5">
                       <span className="text-[10px] font-mono uppercase tracking-widest text-indigo-400 font-bold">
                         Personal Labs • Transaction Ledger Statement
                       </span>
                       <h2 className="text-xl font-black uppercase tracking-wider text-slate-100 light:text-slate-900 mt-1">
                         {stmtData.targetName}
                       </h2>
-                      <p className="text-xs text-slate-400 light:text-slate-500 mt-0.5">
+                      <p className="text-xs text-slate-400 light:text-slate-500 pt-0.5">
                         Period: <strong className="text-slate-200 light:text-slate-700">{stmtData.periodLabel}</strong>
                       </p>
                     </div>
@@ -2667,40 +2991,182 @@ export default function ExpensesPage() {
                     <div className="statement-kpi-card p-3 rounded-xl bg-white/[0.02] light:bg-slate-50 border border-white/5 light:border-slate-200">
                       <span className="text-[9px] uppercase tracking-wider text-slate-500 font-bold">Opening Balance</span>
                       <p className={`text-base font-black font-mono mt-1 ${stmtData.openingBalance >= 0 ? "text-slate-200 light:text-slate-800" : "text-red-400 light:text-red-600"}`}>
-                        ₹{stmtData.openingBalance.toLocaleString()}
+                        {fmtCurrency(stmtData.openingBalance)}
                       </p>
                     </div>
                     <div className="statement-kpi-card p-3 rounded-xl bg-emerald-950/10 light:bg-emerald-50 border border-emerald-500/10 light:border-emerald-200">
-                      <span className="text-[9px] uppercase tracking-wider text-emerald-400 light:text-emerald-600 font-bold">Total Income</span>
-                      <p className="text-base font-black font-mono text-emerald-400 light:text-emerald-600 mt-1">₹{stmtData.totalIncome.toLocaleString()}</p>
+                      <span className="text-[9px] uppercase tracking-wider text-emerald-400 light:text-emerald-700 font-bold">Total Income</span>
+                      <p className="text-base font-black font-mono text-emerald-400 light:text-emerald-700 mt-1">{fmtCurrency(stmtData.totalIncome, true)}</p>
                     </div>
                     <div className="statement-kpi-card p-3 rounded-xl bg-red-950/10 light:bg-red-50 border border-red-500/10 light:border-red-200">
-                      <span className="text-[9px] uppercase tracking-wider text-red-400 light:text-red-600 font-bold">Total Expenses</span>
-                      <p className="text-base font-black font-mono text-red-400 light:text-red-600 mt-1">₹{stmtData.totalExpense.toLocaleString()}</p>
+                      <span className="text-[9px] uppercase tracking-wider text-red-400 light:text-red-700 font-bold">Total Expenses</span>
+                      <p className="text-base font-black font-mono text-red-400 light:text-red-700 mt-1">{fmtCurrency(stmtData.totalExpense)}</p>
                     </div>
                     <div className="statement-kpi-card p-3 rounded-xl bg-purple-950/10 light:bg-purple-50 border border-purple-500/10 light:border-purple-200">
-                      <span className="text-[9px] uppercase tracking-wider text-purple-400 light:text-purple-600 font-bold">Period Net</span>
-                      <p className={`text-base font-black font-mono mt-1 ${stmtData.netBalance >= 0 ? "text-purple-400 light:text-purple-600" : "text-red-400 light:text-red-600"}`}>
-                        ₹{stmtData.netBalance.toLocaleString()}
+                      <span className="text-[9px] uppercase tracking-wider text-purple-400 light:text-purple-700 font-bold">Period Net</span>
+                      <p className={`text-base font-black font-mono mt-1 ${stmtData.netBalance >= 0 ? "text-purple-400 light:text-purple-700" : "text-red-400 light:text-red-700"}`}>
+                        {fmtCurrency(stmtData.netBalance, true)}
                       </p>
                     </div>
                     <div className="statement-kpi-card p-3 rounded-xl bg-indigo-950/10 light:bg-indigo-50 border border-indigo-500/10 light:border-indigo-200 col-span-2 sm:col-span-1">
-                      <span className="text-[9px] uppercase tracking-wider text-indigo-400 light:text-indigo-600 font-bold">Total Savings Pool</span>
-                      <p className={`text-base font-black font-mono mt-1 ${stmtData.cumulativeBalance >= 0 ? "text-emerald-400 light:text-emerald-600" : "text-red-400 light:text-red-600"}`}>
-                        ₹{stmtData.cumulativeBalance.toLocaleString()}
+                      <span className="text-[9px] uppercase tracking-wider text-indigo-400 light:text-indigo-700 font-bold">Total Savings Pool</span>
+                      <p className={`text-base font-black font-mono mt-1 ${stmtData.cumulativeBalance >= 0 ? "text-emerald-400 light:text-emerald-700" : "text-red-400 light:text-red-700"}`}>
+                        {fmtCurrency(stmtData.cumulativeBalance)}
                       </p>
                     </div>
                   </div>
 
                   {/* Savings Rollover Formula Banner */}
-                  <div className="p-3 rounded-xl bg-indigo-500/5 light:bg-indigo-50/60 border border-indigo-500/15 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                  <div className="statement-formula-banner p-2.5 rounded-xl bg-indigo-500/5 light:bg-indigo-50/60 border border-indigo-500/15 flex flex-wrap items-center justify-between gap-2 text-[9.5px] font-mono">
                     <span className="text-slate-400 light:text-slate-600 font-bold uppercase tracking-wider">
                       Savings Rollover Formula:
                     </span>
                     <span className="text-slate-200 light:text-slate-800">
-                      Opening (₹{stmtData.openingBalance.toLocaleString()}) + Period Net (₹{stmtData.netBalance.toLocaleString()}) = <strong className="text-indigo-400 light:text-indigo-600 font-bold">₹{stmtData.cumulativeBalance.toLocaleString()} (Total Savings Pool)</strong>
+                      Opening ({fmtCurrency(stmtData.openingBalance)}) + Period Net ({fmtCurrency(stmtData.netBalance, true)}) = <strong className="text-indigo-400 light:text-indigo-700 font-bold">{fmtCurrency(stmtData.cumulativeBalance)} (Total Savings Pool)</strong>
                     </span>
                   </div>
+
+                  {/* ── 📅 MONTH-WISE BREAKDOWN & YEARLY TOTALS IN REPORT TOP ── */}
+                  {stmtData.yearlyBreakdown && stmtData.yearlyBreakdown.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="p-1 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+                            <Calendar size={12} />
+                          </span>
+                          <h4 className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400 light:text-slate-600">
+                            Month-Wise Totals & Summary
+                          </h4>
+                        </div>
+
+                        {/* Interactive toggle pills (hidden during print) */}
+                        <div className="no-print flex items-center gap-1.5 text-[9px] font-mono">
+                          <button
+                            type="button"
+                            onClick={() => setStatementMonth("all")}
+                            className={`px-2 py-0.5 rounded-md border transition-all cursor-pointer ${
+                              statementMonth === "all"
+                                ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/40 font-bold"
+                                : "bg-white/[0.02] text-slate-400 border-white/10 hover:text-slate-200"
+                            }`}
+                          >
+                            Combined (All Months)
+                          </button>
+                          {statementMonth !== "all" && (
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-500/30 text-indigo-300 font-bold">
+                              Filtered: {stmtData.allMonthsOptions.find(o => o.key === statementMonth)?.label || statementMonth}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Year Breakdown Cards / Grid (Side-by-side in print and desktop) */}
+                      <div className={`grid gap-3 ${stmtData.yearlyBreakdown.length > 1 ? "grid-cols-1 md:grid-cols-2 statement-year-grid" : "grid-cols-1"}`}>
+                        {stmtData.yearlyBreakdown.map((yg) => (
+                          <div key={yg.year} className="table-print-wrapper rounded-xl border border-white/10 light:border-slate-200 overflow-hidden flex flex-col justify-between">
+                            <div>
+                              <div className="py-1 px-2.5 bg-indigo-500/10 light:bg-indigo-50 border-b border-indigo-500/20 font-bold flex items-center justify-between text-[9.5px] font-mono text-indigo-300 light:text-indigo-900 uppercase tracking-wider">
+                                <span>📅 Calendar Year {yg.year}</span>
+                                <span className="text-[8.5px] text-slate-400 light:text-slate-600 font-normal">
+                                  {yg.months.length} Months • {yg.totalCount} Txns
+                                </span>
+                              </div>
+                              <table className="w-full text-left border-collapse text-xs">
+                                <thead>
+                                  <tr className="bg-white/[0.03] light:bg-slate-100 border-b border-white/10 light:border-slate-200 text-[8.5px] uppercase tracking-wider text-slate-400 light:text-slate-600 font-mono">
+                                    <th className="py-1 px-2">Month</th>
+                                    <th className="py-1 px-2 text-right">Received (₹)</th>
+                                    <th className="py-1 px-2 text-right">Expense (₹)</th>
+                                    <th className="py-1 px-2 text-right">Net (₹)</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-white/5 light:divide-slate-200 font-mono text-[9.5px]">
+                                  {yg.months.map((m) => {
+                                    const isSelected = statementMonth === m.monthKey;
+                                    return (
+                                      <tr
+                                        key={m.monthKey}
+                                        onClick={() => {
+                                          setStatementMonth(statementMonth === m.monthKey ? "all" : m.monthKey);
+                                          setTimeout(() => {
+                                            const el = document.getElementById("statement-detailed-transaction-logs");
+                                            if (el) {
+                                              el.scrollIntoView({ behavior: "smooth", block: "start" });
+                                            }
+                                          }, 60);
+                                        }}
+                                        className={`cursor-pointer transition-all hover:bg-white/[0.04] light:hover:bg-slate-100 group ${
+                                          isSelected ? "bg-indigo-500/20 light:bg-indigo-100/70 font-bold border-l-2 border-indigo-400" : ""
+                                        }`}
+                                        title="Click to filter statement & jump to Detailed Transaction Logs"
+                                      >
+                                        <td className="py-1 px-2 text-slate-200 light:text-slate-900 font-semibold whitespace-nowrap">
+                                          <span className="group-hover:text-indigo-300 transition-colors">{m.label}</span>
+                                          <span className="text-[8px] text-slate-500 light:text-slate-400 font-normal ml-1">
+                                            ({m.count})
+                                          </span>
+                                          <span className="ml-1.5 opacity-0 group-hover:opacity-100 text-[8px] text-indigo-400 font-mono font-bold uppercase tracking-wider transition-opacity">
+                                            Logs ↓
+                                          </span>
+                                        </td>
+                                        <td className="py-0.5 px-2 text-right text-emerald-400 light:text-emerald-700 font-bold whitespace-nowrap">
+                                          {m.income > 0 ? `+₹${m.income.toLocaleString()}` : "₹0"}
+                                        </td>
+                                        <td className="py-0.5 px-2 text-right text-slate-100 light:text-slate-900 font-bold whitespace-nowrap">
+                                          ₹{m.expense.toLocaleString()}
+                                        </td>
+                                        <td className={`py-0.5 px-2 text-right font-bold whitespace-nowrap ${
+                                          m.net >= 0 ? "text-emerald-400 light:text-emerald-700" : "text-red-400 light:text-red-700"
+                                        }`}>
+                                          {fmtCurrency(m.net, true)}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                            <div className="py-1 px-2.5 bg-white/[0.04] light:bg-slate-100 border-t border-white/10 light:border-slate-200 font-mono font-black text-[9.5px] flex items-center justify-between">
+                              <span className="text-indigo-400 light:text-indigo-800 uppercase tracking-wider text-[9px]">
+                                {yg.year} Total
+                              </span>
+                              <div className="flex items-center gap-2.5">
+                                <span className="text-emerald-400 light:text-emerald-700">+{fmtCurrency(yg.totalIncome)}</span>
+                                <span className="text-slate-200 light:text-slate-900">{fmtCurrency(yg.totalExpense)}</span>
+                                <span className={yg.net >= 0 ? "text-emerald-400 light:text-emerald-700" : "text-red-400 light:text-red-700"}>
+                                  {fmtCurrency(yg.net, true)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Combined All-Time Total strip */}
+                      {stmtData.yearlyBreakdown.length > 1 && (
+                        <div className="py-1.5 px-3 rounded-lg bg-white/[0.04] light:bg-slate-100 border border-white/10 light:border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono font-black">
+                          <span className="uppercase tracking-wider text-slate-200 light:text-slate-800 text-[9px]">
+                            Combined All-Time Total ({stmtData.yearlyBreakdown.reduce((acc, y) => acc + y.months.length, 0)} Months Recorded)
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <span className="text-emerald-400 light:text-emerald-700">
+                              Received: +₹{stmtData.yearlyBreakdown.reduce((acc, y) => acc + y.totalIncome, 0).toLocaleString()}
+                            </span>
+                            <span className="text-slate-200 light:text-slate-900">
+                              Expenses: ₹{stmtData.yearlyBreakdown.reduce((acc, y) => acc + y.totalExpense, 0).toLocaleString()}
+                            </span>
+                            <span className={
+                              (stmtData.yearlyBreakdown.reduce((acc, y) => acc + y.totalIncome, 0) - stmtData.yearlyBreakdown.reduce((acc, y) => acc + y.totalExpense, 0)) >= 0
+                                ? "text-emerald-400 light:text-emerald-700"
+                                : "text-red-400 light:text-red-700"
+                            }>
+                              Net: {fmtCurrency(stmtData.yearlyBreakdown.reduce((acc, y) => acc + y.totalIncome, 0) - stmtData.yearlyBreakdown.reduce((acc, y) => acc + y.totalExpense, 0), true)}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Category Spend Breakdown in Statement */}
                   {stmtData.categoryBreakdown && stmtData.categoryBreakdown.length > 0 && (
@@ -2722,10 +3188,12 @@ export default function ExpensesPage() {
                             {stmtData.categoryBreakdown.map((cat) => (
                               <tr key={cat.category} className="hover:bg-white/[0.02] light:hover:bg-slate-50">
                                 <td className="py-2 px-3 text-slate-200 light:text-slate-900 font-semibold">{cat.category}</td>
-                                <td className="py-2 px-3 text-right text-emerald-400 light:text-emerald-600 font-bold">+₹{(cat.received || 0).toLocaleString()}</td>
+                                <td className="py-2 px-3 text-right text-emerald-400 light:text-emerald-700 font-bold">
+                                  {(cat.received || 0) > 0 ? `+₹${(cat.received || 0).toLocaleString()}` : "₹0"}
+                                </td>
                                 <td className="py-2 px-3 text-right text-slate-100 light:text-slate-900 font-bold">₹{cat.total.toLocaleString()}</td>
-                                <td className={`py-2 px-3 text-right font-bold ${(cat.net ?? (cat.received || 0) - cat.total) >= 0 ? "text-emerald-400 light:text-emerald-600" : "text-red-400 light:text-red-600"}`}>
-                                  ₹{(cat.net ?? (cat.received || 0) - cat.total).toLocaleString()}
+                                <td className={`py-2 px-3 text-right font-bold ${(cat.net ?? (cat.received || 0) - cat.total) >= 0 ? "text-emerald-400 light:text-emerald-700" : "text-red-400 light:text-red-700"}`}>
+                                  {fmtCurrency(cat.net ?? (cat.received || 0) - cat.total, true)}
                                 </td>
                               </tr>
                             ))}
@@ -2733,10 +3201,10 @@ export default function ExpensesPage() {
                           <tfoot>
                             <tr className="bg-white/[0.03] light:bg-slate-100 border-t border-white/10 light:border-slate-200 font-mono font-black">
                               <td className="py-2 px-3 text-slate-200 light:text-slate-900">Total</td>
-                              <td className="py-2 px-3 text-right text-emerald-400 light:text-emerald-600">+₹{stmtData.totalIncome.toLocaleString()}</td>
+                              <td className="py-2 px-3 text-right text-emerald-400 light:text-emerald-700">+₹{stmtData.totalIncome.toLocaleString()}</td>
                               <td className="py-2 px-3 text-right text-slate-100 light:text-slate-900">₹{stmtData.totalExpense.toLocaleString()}</td>
-                              <td className={`py-2 px-3 text-right ${stmtData.netBalance >= 0 ? "text-emerald-400 light:text-emerald-600" : "text-red-400 light:text-red-600"}`}>
-                                ₹{stmtData.netBalance.toLocaleString()}
+                              <td className={`py-2 px-3 text-right ${stmtData.netBalance >= 0 ? "text-emerald-400 light:text-emerald-700" : "text-red-400 light:text-red-700"}`}>
+                                {fmtCurrency(stmtData.netBalance, true)}
                               </td>
                             </tr>
                           </tfoot>
@@ -2746,7 +3214,40 @@ export default function ExpensesPage() {
                   )}
 
                   {/* Detailed Table */}
-                  <div className="table-print-wrapper overflow-x-auto rounded-xl border border-white/10 light:border-slate-200">
+                  <div id="statement-detailed-transaction-logs" className="statement-detailed-section space-y-2 scroll-mt-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400 light:text-slate-600">
+                          Detailed Transaction Logs ({stmtData.transactions.length} Records)
+                        </h4>
+                        {statementMonth !== "all" && (
+                          <span className="px-2 py-0.5 text-[8.5px] font-mono font-bold rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                            Month: {stmtData.allMonthsOptions?.find((o) => o.key === statementMonth)?.label || statementMonth}
+                          </span>
+                        )}
+                        {statementType !== "All" && (
+                          <span className="px-2 py-0.5 text-[8.5px] font-mono font-bold rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                            Type: {statementType}
+                          </span>
+                        )}
+                      </div>
+
+                      {(statementMonth !== "all" || statementType !== "All") && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStatementMonth("all");
+                            setStatementType("All");
+                          }}
+                          className="no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 light:text-amber-800 border border-amber-500/30 text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer shadow-sm"
+                          title="Reset all filters to show complete transaction records"
+                        >
+                          <RotateCcw size={10} />
+                          <span>Clear Filters ({stmtData.transactions.length} Records)</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="table-print-wrapper overflow-x-auto rounded-xl border border-white/10 light:border-slate-200">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-white/[0.03] light:bg-slate-100 border-b border-white/10 light:border-slate-200 text-[9px] uppercase tracking-wider text-slate-400 light:text-slate-600 font-mono">
@@ -2800,16 +3301,17 @@ export default function ExpensesPage() {
                                 Grand Total ({stmtData.transactions.length} Records)
                               </span>
                               <span className="text-[9px] text-slate-400 font-normal font-mono">
-                                Income: <strong className="text-emerald-400 light:text-emerald-600">+₹{stmtData.totalIncome.toLocaleString()}</strong> | Expenses: <strong className="text-red-400 light:text-red-600">-₹{stmtData.totalExpense.toLocaleString()}</strong>
+                                Income: <strong className="text-emerald-400 light:text-emerald-700">+{fmtCurrency(stmtData.totalIncome)}</strong> | Expenses: <strong className="text-red-400 light:text-red-700">-{fmtCurrency(stmtData.totalExpense)}</strong>
                               </span>
                             </div>
                           </td>
-                          <td className={`py-3 px-3 text-right text-sm ${stmtData.netBalance >= 0 ? "text-emerald-400 light:text-emerald-600" : "text-red-400 light:text-red-600"}`}>
-                            ₹{stmtData.netBalance.toLocaleString()}
+                          <td className={`py-3 px-3 text-right text-sm ${stmtData.netBalance >= 0 ? "text-emerald-400 light:text-emerald-700" : "text-red-400 light:text-red-700"}`}>
+                            {fmtCurrency(stmtData.netBalance, true)}
                           </td>
                         </tr>
                       </tfoot>
                     </table>
+                  </div>
                   </div>
                 </div>
 
@@ -2823,7 +3325,7 @@ export default function ExpensesPage() {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => handleExportExcel(statementScope)}
+                      onClick={() => handleExportExcel(statementScope, statementType, statementMonth)}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-400 border border-emerald-500/20 text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-all"
                     >
                       <FileSpreadsheet size={13} />
@@ -2832,11 +3334,21 @@ export default function ExpensesPage() {
 
                     <button
                       type="button"
-                      onClick={() => handleExportCSV(statementScope)}
+                      onClick={() => handleExportCSV(statementScope, statementType, statementMonth)}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600/10 hover:bg-blue-600/20 text-blue-400 border border-blue-500/20 text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-all"
                     >
                       <FileText size={13} />
                       <span>Download CSV</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenShareModal()}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[10px] font-black uppercase tracking-wider cursor-pointer shadow-sm transition-all"
+                      title="Generate a password-protected web link"
+                    >
+                      <Share2 size={13} />
+                      <span>Share Protected Link</span>
                     </button>
 
                     <button
@@ -3130,6 +3642,185 @@ export default function ExpensesPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+        {/* ── 🔒 PASSWORD-PROTECTED SHARE REPORT MODAL ── */}
+        {showShareModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+            <div className="glass-card bg-[#0d0d1a] border border-teal-500/30 rounded-3xl max-w-md w-full shadow-2xl p-6 space-y-5 text-slate-100">
+              {/* Header */}
+              <div className="flex items-start justify-between pb-3 border-b border-white/10">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-400">
+                    <Share2 size={18} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black uppercase tracking-wider text-slate-100">
+                      Share Protected Report
+                    </h3>
+                    <p className="text-[10px] text-slate-400">
+                      Generate a secure web link accessible only with a password
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowShareModal(false)}
+                  className="p-1 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              {!shareResult ? (
+                <form onSubmit={handleCreateShareLink} className="space-y-4">
+                  <div className="p-3 rounded-2xl bg-white/[0.02] border border-white/5 space-y-1">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-slate-400 block">
+                      Report Scope
+                    </span>
+                    <p className="text-xs font-bold text-slate-200">
+                      {statementScope === "all" ? "All-Time Statement" : "Current Filter Range"}
+                      {statementMonth !== "all" && ` • Month ${statementMonth}`}
+                      {statementType !== "All" && ` • ${statementType} Only`}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-300 flex items-center justify-between">
+                      <span>Set Access Password</span>
+                      <span className="text-[9px] text-teal-400 font-normal">Recipient must enter this</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={sharePassword}
+                        onChange={(e) => setSharePassword(e.target.value)}
+                        placeholder="e.g. 849201 or mySecretPass"
+                        required
+                        className="w-full bg-black/40 border border-white/10 focus:border-teal-500/60 rounded-xl py-2.5 px-3.5 text-sm font-mono text-slate-100 placeholder-slate-600 outline-none transition-all pr-24"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setSharePassword(Math.floor(100000 + Math.random() * 900000).toString())}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] font-mono font-bold px-2 py-1 rounded bg-teal-500/20 text-teal-300 hover:bg-teal-500/30 transition-all cursor-pointer"
+                        title="Generate random 6-digit PIN"
+                      >
+                        Randomize
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-300">
+                      Link Expiration
+                    </label>
+                    <select
+                      value={shareExpiresIn}
+                      onChange={(e) => setShareExpiresIn(e.target.value)}
+                      className="w-full bg-black/40 border border-white/10 focus:border-teal-500/60 rounded-xl py-2 px-3 text-xs font-mono text-slate-200 outline-none cursor-pointer"
+                    >
+                      <option value="30">Expires in 30 Days (Recommended)</option>
+                      <option value="7">Expires in 7 Days</option>
+                      <option value="never">Never Expires (Permanent)</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={shareLoading || !sharePassword}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-teal-600 to-indigo-600 hover:from-teal-500 hover:to-indigo-500 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-lg shadow-teal-600/25 flex items-center justify-center gap-2"
+                  >
+                    {shareLoading ? (
+                      <>
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>Generating Secure Link...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock size={13} />
+                        <span>Generate Protected Link</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              ) : (
+                <div className="space-y-4 animate-fadeIn">
+                  <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2.5 text-emerald-300 text-xs">
+                    <CheckCircle2 size={18} className="flex-shrink-0 text-emerald-400" />
+                    <span>Report link generated and locked with password!</span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                      Shareable Web Link
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        readOnly
+                        value={shareResult.url}
+                        className="w-full bg-black/50 border border-white/10 rounded-xl py-2 px-3 text-xs font-mono text-teal-300 select-all outline-none truncate"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(shareResult.url);
+                          setCopiedLink(true);
+                          setTimeout(() => setCopiedLink(false), 2500);
+                        }}
+                        className="flex items-center gap-1 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold transition-all cursor-pointer flex-shrink-0"
+                      >
+                        {copiedLink ? <Check size={14} /> : <Copy size={14} />}
+                        <span>{copiedLink ? "Copied" : "Copy"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-2xl bg-black/40 border border-white/10 flex items-center justify-between">
+                    <div>
+                      <span className="text-[9px] font-mono uppercase tracking-wider text-slate-400 block">
+                        Passcode / Password
+                      </span>
+                      <span className="text-base font-black font-mono tracking-widest text-white">
+                        {shareResult.password}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const message = `Here is your Financial Statement Report:\n🔗 Link: ${shareResult.url}\n🔑 Password: ${shareResult.password}`;
+                        navigator.clipboard.writeText(message);
+                        setCopiedMessage(true);
+                        setTimeout(() => setCopiedMessage(false), 2500);
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer"
+                    >
+                      {copiedMessage ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                      <span>{copiedMessage ? "Copied!" : "Copy Full Message"}</span>
+                    </button>
+                  </div>
+
+                  <div className="pt-2 flex items-center justify-between gap-2 border-t border-white/5">
+                    <a
+                      href={shareResult.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-center gap-1.5 text-xs text-teal-400 hover:text-teal-300 font-bold transition-colors"
+                    >
+                      <span>Open Link in New Tab</span>
+                      <ExternalLink size={12} />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setShowShareModal(false)}
+                      className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-slate-300 cursor-pointer transition-all"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

@@ -37,6 +37,7 @@ export function useModules() {
               learning: Boolean(data.enabledModules.learning),
               food: Boolean(data.enabledModules.food),
               wellness: Boolean(data.enabledModules.wellness),
+              wealth: Boolean(data.enabledModules.wealth),
             };
             setModules(serverModules);
             saveLocalModuleSettings(userId, serverModules);

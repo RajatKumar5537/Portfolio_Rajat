@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CreditCard, BookOpen, Apple, Heart, SlidersHorizontal, X, Check, ShieldCheck, Lock } from "lucide-react";
+import { CreditCard, BookOpen, Apple, Heart, SlidersHorizontal, X, Check, ShieldCheck, Lock, Landmark } from "lucide-react";
 import { useModules } from "@/lib/useModules";
 
 interface ModuleSettingsModalProps {
@@ -74,6 +74,48 @@ export default function ModuleSettingsModal({ isOpen, onClose }: ModuleSettingsM
             >
               <span className="inline-block h-4 w-4 transform rounded-full bg-white transition-transform translate-x-6" />
             </div>
+          </div>
+
+          {/* Wealth, SIP & Provident Fund Hub (Optional for Expenses) */}
+          <div className="p-3.5 rounded-xl border border-white/5 light:border-slate-200 bg-white/[0.02] light:bg-slate-50/60 hover:border-teal-500/30 transition-all flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-teal-500/20 text-teal-400 light:text-teal-600 flex items-center justify-center flex-shrink-0">
+                <Landmark size={18} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-xs font-bold text-slate-200 light:text-slate-900 truncate">
+                    Wealth, SIP & Provident Fund Hub
+                  </h4>
+                  {modules.wealth ? (
+                    <span className="text-[9px] font-bold uppercase font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 light:text-emerald-700 border border-emerald-500/30">
+                      Active
+                    </span>
+                  ) : (
+                    <span className="text-[9px] font-bold uppercase font-mono px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-400 light:text-slate-500">
+                      Hidden
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400 light:text-slate-500 truncate">
+                  Provident Fund (EPF), SIP/Mutual Funds, Health & Term Insurance
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => updateModule("wealth", !modules.wealth)}
+              className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer items-center rounded-full transition-colors focus:outline-none ${
+                modules.wealth ? "bg-teal-600" : "bg-slate-700 light:bg-slate-300"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                  modules.wealth ? "translate-x-6" : "translate-x-1"
+                }`}
+              />
+            </button>
           </div>
 
           {/* Learning Module */}
