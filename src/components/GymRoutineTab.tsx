@@ -25,6 +25,7 @@ import {
   QrCode,
 } from "lucide-react";
 import QrCodeModal from "@/components/QrCodeModal";
+import { downloadRoutinePdf } from "@/lib/pdfGenerator";
 
 export interface RoutineExercise {
   name: string;
@@ -134,156 +135,6 @@ const SAMPLE_UPPER_LOWER_DAYS: RoutineDay[] = [
     ],
   },
 ];
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function exportRoutineToPdf(routine: GymRoutineItem, overrideMemberName?: string) {
-  const memberToPrint =
-    overrideMemberName !== undefined ? overrideMemberName : routine.memberName || "";
-  const weekGroups: Array<{ weekLabel: string; items: Array<{ day: RoutineDay; idx: number }> }> = [];
-  routine.days.forEach((day, idx) => {
-    const wl = (day.weekLabel || "Week 1").trim() || "Week 1";
-    let group = weekGroups.find((g) => g.weekLabel === wl);
-    if (!group) {
-      group = { weekLabel: wl, items: [] };
-      weekGroups.push(group);
-    }
-    group.items.push({ day, idx });
-  });
-  const hasMultipleWeeks = weekGroups.length > 1;
-
-  const cardsHtml = weekGroups
-    .map(
-      (group) => `
-      ${hasMultipleWeeks ? `<div class="week-heading">${escapeHtml(group.weekLabel)}</div>` : ""}
-      <div class="grid">
-      ${group.items
-        .map(
-          ({ day, idx }) => `
-      <div class="day-card" id="pdf-day-${idx}">
-        <div class="day-header">
-          <span class="day-badge">${escapeHtml(day.dayLabel)}</span>
-          <span class="day-title">${escapeHtml(day.focusTitle)}</span>
-          <span class="day-count">${day.exercises.length} exercises</span>
-        </div>
-        <div class="ex-list">
-          ${day.exercises
-            .map(
-              (ex, exIdx) => `
-            <div class="ex-row">
-              <div class="ex-left">
-                <span class="ex-idx">${String(exIdx + 1).padStart(2, "0")}</span>
-                <div>
-                  <div class="ex-name">${escapeHtml(ex.name)}</div>
-                  ${ex.notes ? `<div class="ex-notes">${escapeHtml(ex.notes)}</div>` : ""}
-                </div>
-              </div>
-              ${
-                ex.sets || ex.reps
-                  ? `<span class="ex-pill">${escapeHtml(
-                      [ex.sets, ex.reps ? `${ex.reps} reps` : ""].filter(Boolean).join(" × ")
-                    )}</span>`
-                  : ""
-              }
-            </div>
-          `
-            )
-            .join("")}
-        </div>
-      </div>
-    `
-        )
-        .join("")}
-      </div>
-    `
-    )
-    .join("");
-
-  const html = `<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(routine.title)} - Gym Routine</title>
-  <style>
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-    body { margin: 24px; color: #0f172a; background: #fff; }
-    .header { border: 1px solid #cbd5e1; border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
-    .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-    .badge { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; padding: 4px 10px; border-radius: 6px; border: 1px solid #99f6e4; background: #f0fdfa; color: #0f766e; }
-    .badge-gym { border-color: #fde68a; background: #fffbeb; color: #92400e; }
-    .badge-goal { border-color: #c7d2fe; background: #eef2ff; color: #3730a3; }
-    h1 { margin: 0 0 8px 0; font-size: 22px; font-weight: 900; }
-    .meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: #475569; }
-    .meta strong { color: #0f172a; }
-    .notes { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #f0fdfa; border: 1px solid #99f6e4; font-size: 11px; color: #134e4a; }
-    .jump-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
-    .jump-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; }
-    .jump-link { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; text-decoration: none; }
-    .week-heading { font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; color: #0f766e; margin: 14px 0 8px 0; padding-bottom: 4px; border-bottom: 2px solid #99f6e4; }
-    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 8px; }
-    .day-card { border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; break-inside: avoid; }
-    .day-header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
-    .day-badge { font-size: 11px; font-weight: 900; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; background: #0d9488; color: #fff; }
-    .day-title { font-size: 14px; font-weight: 800; flex: 1; }
-    .day-count { font-size: 11px; color: #64748b; }
-    .ex-list { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
-    .ex-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border: 1px solid #e2e8f0; border-radius: 8px; }
-    .ex-left { display: flex; align-items: center; gap: 8px; }
-    .ex-idx { font-size: 10px; font-weight: 800; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: #f1f5f9; color: #334155; }
-    .ex-name { font-size: 12px; font-weight: 700; }
-    .ex-notes { font-size: 10px; color: #64748b; }
-    .ex-pill { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; white-space: nowrap; }
-    @media print { body { margin: 12px; } }
-  </style>
-</head>
-<body>
-  <div class="header">
-    <div class="badges">
-      <span class="badge">Gym Routine &amp; Guide</span>
-      ${routine.gymName ? `<span class="badge badge-gym">${escapeHtml(routine.gymName)}</span>` : ""}
-      ${routine.goal ? `<span class="badge badge-goal">${escapeHtml(routine.goal)}</span>` : ""}
-    </div>
-    <h1>${escapeHtml(routine.title)}</h1>
-    <div class="meta">
-      <span>Trainer: <strong>${escapeHtml(routine.trainerName)}</strong></span>
-      ${memberToPrint ? `<span>Member: <strong>${escapeHtml(memberToPrint)}</strong></span>` : ""}
-      <span>Schedule: <strong>${routine.days.length} Days / Week</strong></span>
-    </div>
-    ${
-      routine.guideNotes
-        ? `<div class="notes"><strong>Trainer's Guide:</strong> ${escapeHtml(routine.guideNotes)}</div>`
-        : ""
-    }
-  <div class="jump-bar">
-      <span class="jump-label">Jump to Day:</span>
-      ${routine.days
-        .map(
-          (d, idx) =>
-            `<a class="jump-link" href="#pdf-day-${idx}">${
-              hasMultipleWeeks ? `${escapeHtml(d.weekLabel || "Week 1")} • ` : ""
-            }${escapeHtml(d.dayLabel)} (${escapeHtml(d.focusTitle)})</a>`
-        )
-        .join("")}
-    </div>
-  </div>
-  <div>${cardsHtml}</div>
-  <script>window.onload = function() { window.print(); };</script>
-</body>
-</html>`;
-
-  const win = window.open("", "_blank", "width=960,height=800");
-  if (win) {
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
-  }
-}
 
 export default function GymRoutineTab({
   routines,
@@ -1509,7 +1360,7 @@ export default function GymRoutineTab({
                     <button
                       type="button"
                       onClick={() =>
-                        exportRoutineToPdf(
+                        downloadRoutinePdf(
                           routine,
                           pdfMemberOverride[routine._id] !== undefined
                             ? pdfMemberOverride[routine._id]

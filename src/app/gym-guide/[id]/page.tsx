@@ -4,7 +4,6 @@ import React, { useState, useEffect, use } from "react";
 import {
   Dumbbell,
   User,
-  Printer,
   Copy,
   Check,
   Calendar,
@@ -24,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import QrCodeModal from "@/components/QrCodeModal";
+import { downloadRoutinePdf } from "@/lib/pdfGenerator";
 
 interface RoutineExercise {
   name: string;
@@ -365,12 +365,12 @@ export default function PublicGymGuidePage({
 
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => downloadRoutinePdf(routine)}
                   style={{ color: "#ffffff" }}
                   className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation transition-all shadow-lg shadow-teal-500/20"
                 >
-                  <Printer size={13} />
-                  <span>Print / PDF</span>
+                  <FileDown size={13} />
+                  <span>Download PDF</span>
                 </button>
               </div>
             </div>
@@ -428,7 +428,7 @@ export default function PublicGymGuidePage({
             <div className="flex items-center gap-2 self-end sm:self-center">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => downloadRoutinePdf(routine)}
                 style={{ color: "#ffffff" }}
                 className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shadow"
               >
