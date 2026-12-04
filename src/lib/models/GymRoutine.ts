@@ -12,6 +12,7 @@ const RoutineExerciseSchema = new Schema(
 
 const RoutineDaySchema = new Schema(
   {
+    weekLabel: { type: String, trim: true, default: "Week 1" }, // e.g., "Week 1", "Week 2"
     dayLabel: { type: String, required: true, trim: true }, // e.g., "Mon", "Tue", "Thu", "Fri"
     focusTitle: { type: String, required: true, trim: true }, // e.g., "Upper body", "Lower body"
     exercises: { type: [RoutineExerciseSchema], default: [] },

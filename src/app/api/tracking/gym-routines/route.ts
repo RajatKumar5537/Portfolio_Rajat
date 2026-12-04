@@ -40,6 +40,7 @@ interface RawExercise {
 }
 
 interface RawDay {
+  weekLabel?: string;
   dayLabel?: string;
   focusTitle?: string;
   exercises?: RawExercise[];
@@ -49,6 +50,7 @@ function sanitizeDays(days: unknown) {
   if (!Array.isArray(days)) return [];
   return (days as RawDay[])
     .map((d) => ({
+      weekLabel: String(d?.weekLabel || "Week 1").trim() || "Week 1",
       dayLabel: String(d?.dayLabel || "").trim(),
       focusTitle: String(d?.focusTitle || "").trim(),
       exercises: Array.isArray(d?.exercises)

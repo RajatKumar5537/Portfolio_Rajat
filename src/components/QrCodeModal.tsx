@@ -96,10 +96,9 @@ export default function QrCodeModal({
         </div>
 
         {/* High-contrast White QR Frame */}
-        <div className="mx-auto w-fit p-3 rounded-2xl bg-white shadow-lg border border-slate-200">
+        <div className="mx-auto w-fit max-w-full p-3 rounded-2xl bg-white shadow-lg border border-slate-200">
           <svg
-            width={220}
-            height={220}
+            className="w-48 h-48 sm:w-56 sm:h-56"
             viewBox={`0 0 ${total} ${total}`}
             shapeRendering="crispEdges"
             aria-label={`QR Code for ${title}`}
@@ -130,7 +129,8 @@ export default function QrCodeModal({
           <button
             type="button"
             onClick={handleDownloadPng}
-            className="flex-1 py-2.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-lg shadow-teal-500/20"
+            style={{ color: "#ffffff" }}
+            className="flex-1 py-2.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all shadow-lg shadow-teal-500/20"
           >
             <Download size={13} />
             <span>Download PNG</span>

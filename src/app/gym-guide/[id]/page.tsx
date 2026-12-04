@@ -20,6 +20,8 @@ import {
   Moon,
   Building2,
   QrCode,
+  FileDown,
+  X,
 } from "lucide-react";
 import QrCodeModal from "@/components/QrCodeModal";
 
@@ -31,6 +33,7 @@ interface RoutineExercise {
 }
 
 interface RoutineDay {
+  weekLabel?: string;
   dayLabel: string;
   focusTitle: string;
   exercises: RoutineExercise[];
@@ -89,6 +92,7 @@ export default function PublicGymGuidePage({
   const [routine, setRoutine] = useState<PublicGymRoutine | null>(null);
   const [viewMode, setViewMode] = useState<"cards" | "checklist">("cards");
   const [selectedDayIdx, setSelectedDayIdx] = useState(0);
+  const [filterWeek, setFilterWeek] = useState<string>("all");
   const [filterDayIdx, setFilterDayIdx] = useState<number | "all">("all");
   const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>(() => {
     if (typeof window === "undefined") return {};
@@ -101,6 +105,7 @@ export default function PublicGymGuidePage({
   });
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [showPdfPrompt, setShowPdfPrompt] = useState(true);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     if (typeof window === "undefined") return "dark";
     const saved = localStorage.getItem("theme");
@@ -120,6 +125,27 @@ export default function PublicGymGuidePage({
 
   useEffect(() => {
     async function loadRoutine() {
+      const cacheKey = `gym_guide_cache_${shareId}`;
+      const CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes to minimize server load
+      let cachedData: PublicGymRoutine | null = null;
+
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { savedAt: number; data: PublicGymRoutine };
+          if (parsed?.data) {
+            cachedData = parsed.data;
+            if (Date.now() - parsed.savedAt < CACHE_TTL_MS) {
+              setRoutine(parsed.data);
+              setLoading(false);
+              return;
+            }
+          }
+        }
+      } catch {
+        // ignore cache errors
+      }
+
       try {
         setLoading(true);
         const res = await fetch(`/api/gym-guide/${shareId}`);
@@ -128,9 +154,18 @@ export default function PublicGymGuidePage({
           throw new Error(data.error || "Gym routine not found.");
         }
         setRoutine(data);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), data }));
+        } catch {
+          // ignore storage quota errors
+        }
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : "Unable to load this gym routine.";
-        setError(message);
+        if (cachedData) {
+          setRoutine(cachedData);
+        } else {
+          const message = err instanceof Error ? err.message : "Unable to load this gym routine.";
+          setError(message);
+        }
       } finally {
         setLoading(false);
       }
@@ -201,21 +236,19 @@ export default function PublicGymGuidePage({
     (sum, d) => sum + (d.exercises ? d.exercises.length : 0),
     0
   );
+  const weekList = Array.from(
+    new Set(routine.days.map((d) => (d.weekLabel || "Week 1").trim() || "Week 1"))
+  );
+  const hasMultipleWeeks = weekList.length > 1;
   const activeDay = routine.days[selectedDayIdx] || routine.days[0];
-  const visibleDays =
-    filterDayIdx === "all"
-      ? routine.days.map((d, idx) => ({ day: d, idx }))
-      : routine.days[filterDayIdx]
-      ? [{ day: routine.days[filterDayIdx], idx: filterDayIdx }]
-      : [];
 
   return (
-    <div className="relative min-h-screen bg-background print:bg-white print:text-black">
+    <div className="relative min-h-screen bg-background overflow-x-hidden print:bg-white print:text-black">
       <div className="cyber-grid print:hidden" />
 
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 print:px-2 print:py-2 print:space-y-3">
         {/* Hero / Header Card */}
-        <div className="glass-card p-6 sm:p-7 rounded-2xl print:bg-white print:border print:border-slate-300 print:shadow-none">
+        <div className="glass-card p-6 sm:p-7 print:p-4 rounded-2xl print:bg-white print:border print:border-slate-300 print:shadow-none">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 flex-wrap">
@@ -224,8 +257,8 @@ export default function PublicGymGuidePage({
                   Gym Routine &amp; Guide
                 </span>
                 {routine.gymName && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 light:bg-amber-100 light:text-amber-800 border border-amber-500/30 light:border-amber-300">
-                    <Building2 size={11} />
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-white/[0.06] light:bg-slate-100 text-slate-200 light:text-slate-800 border border-white/15 light:border-slate-300">
+                    <Building2 size={11} className="text-teal-400 light:text-teal-600" />
                     {routine.gymName}
                   </span>
                 )}
@@ -255,7 +288,7 @@ export default function PublicGymGuidePage({
                   <span className="inline-flex items-center gap-1.5">
                     <span>
                       Prepared for:{" "}
-                      <strong className="text-amber-300 light:text-amber-700 print:text-black">
+                      <strong className="text-teal-300 light:text-teal-700 print:text-black">
                         {routine.memberName}
                       </strong>
                     </span>
@@ -264,19 +297,20 @@ export default function PublicGymGuidePage({
                 <span className="inline-flex items-center gap-1.5">
                   <Calendar size={13} className="text-indigo-400 light:text-indigo-600" />
                   <span>
-                    {routine.days.length} Days / Week • {totalExercises} Exercises
+                    {hasMultipleWeeks ? `${weekList.length} Weeks • ` : ""}
+                    {routine.days.length} Days • {totalExercises} Exercises
                   </span>
                 </span>
               </div>
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2.5 print:hidden">
-              <div className="flex items-center p-1 rounded-xl bg-white/[0.04] light:bg-slate-100 border border-white/10 light:border-slate-200">
+            <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto print:hidden">
+              <div className="flex items-center p-1 rounded-xl bg-white/[0.04] light:bg-slate-100 border border-white/10 light:border-slate-200 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setViewMode("cards")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                  className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation transition-all ${
                     viewMode === "cards"
                       ? "bg-teal-500/20 text-teal-300 light:bg-white light:text-teal-700 border border-teal-500/30 light:border-slate-200 shadow-sm"
                       : "text-slate-400 light:text-slate-600 hover:text-slate-200 light:hover:text-slate-900 border border-transparent"
@@ -288,7 +322,7 @@ export default function PublicGymGuidePage({
                 <button
                   type="button"
                   onClick={() => setViewMode("checklist")}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                  className={`flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation transition-all ${
                     viewMode === "checklist"
                       ? "bg-teal-500/20 text-teal-300 light:bg-white light:text-teal-700 border border-teal-500/30 light:border-slate-200 shadow-sm"
                       : "text-slate-400 light:text-slate-600 hover:text-slate-200 light:hover:text-slate-900 border border-transparent"
@@ -299,48 +333,52 @@ export default function PublicGymGuidePage({
                 </button>
               </div>
 
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] light:bg-slate-100 light:hover:bg-slate-200 border border-white/10 light:border-slate-300 text-slate-200 light:text-slate-800 inline-flex items-center justify-center cursor-pointer transition-all"
-                title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
-              >
-                {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="p-2.5 sm:p-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] light:bg-slate-100 light:hover:bg-slate-200 border border-white/10 light:border-slate-300 text-slate-200 light:text-slate-800 inline-flex items-center justify-center cursor-pointer touch-manipulation transition-all"
+                  title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+                >
+                  {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setShowQr(true)}
-                className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 light:bg-amber-100 light:hover:bg-amber-200 border border-amber-500/30 light:border-amber-300 text-xs font-bold text-amber-300 light:text-amber-800 inline-flex items-center gap-1.5 cursor-pointer transition-all"
-                title="Show QR Code to share"
-              >
-                <QrCode size={13} />
-                <span>QR</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setShowQr(true)}
+                  style={{ color: "#ffffff" }}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 light:bg-slate-900 light:hover:bg-slate-800 border border-white/15 light:border-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer touch-manipulation transition-all shadow-sm"
+                  title="Show QR Code to share"
+                >
+                  <QrCode size={13} />
+                  <span>QR</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={handleCopyLink}
-                className="px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] light:bg-slate-100 light:hover:bg-slate-200 border border-white/10 light:border-slate-300 text-xs font-bold text-slate-200 light:text-slate-800 inline-flex items-center gap-1.5 cursor-pointer transition-all"
-              >
-                {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-                <span>{copied ? "Copied!" : "Copy Link"}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] light:bg-slate-100 light:hover:bg-slate-200 border border-white/10 light:border-slate-300 text-xs font-bold text-slate-200 light:text-slate-800 inline-flex items-center gap-1.5 cursor-pointer touch-manipulation transition-all"
+                >
+                  {copied ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                  <span>{copied ? "Copied!" : "Copy Link"}</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shadow-lg shadow-teal-500/20"
-              >
-                <Printer size={13} />
-                <span>Print / PDF</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  style={{ color: "#ffffff" }}
+                  className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer touch-manipulation transition-all shadow-lg shadow-teal-500/20"
+                >
+                  <Printer size={13} />
+                  <span>Print / PDF</span>
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Trainer's Guide & Notes */}
           {routine.guideNotes && (
-            <div className="mt-5 p-4 rounded-xl bg-teal-500/10 light:bg-teal-50 border border-teal-500/25 light:border-teal-200 flex items-start gap-3">
+            <div className="mt-4 p-3.5 rounded-xl bg-teal-500/10 light:bg-teal-50 border border-teal-500/25 light:border-teal-200 flex items-start gap-3 print:mt-2.5 print:p-2.5">
               <Info size={16} className="text-teal-400 light:text-teal-700 flex-shrink-0 mt-0.5" />
               <div className="text-xs text-slate-200 light:text-slate-800 leading-relaxed whitespace-pre-line">
                 <strong className="uppercase tracking-wider text-[10px] text-teal-300 light:text-teal-800 block mb-0.5">
@@ -350,72 +388,204 @@ export default function PublicGymGuidePage({
               </div>
             </div>
           )}
+
+          {/* Print-only Clickable PDF Day Navigation Links */}
+          {routine.days.length > 0 && (
+            <div className="hidden print:flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-slate-200">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Jump to Day:
+              </span>
+              {routine.days.map((d, idx) => (
+                <a
+                  key={idx}
+                  href={`#pdf-day-${idx}`}
+                  className="text-[11px] font-bold px-2.5 py-1 rounded-md bg-teal-50 text-teal-800 border border-teal-300 no-underline"
+                >
+                  {hasMultipleWeeks ? `${d.weekLabel || "Week 1"} • ` : ""}
+                  {d.dayLabel} ({d.focusTitle})
+                </a>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Main Content: Modern Day Cards OR Interactive Workout Checklist */}
-        {viewMode === "cards" ? (
-          <div className="space-y-5">
+        {/* Save Offline PDF Banner (Reduces repeat server load) */}
+        {showPdfPrompt && (
+          <div className="p-4 rounded-2xl bg-indigo-500/10 light:bg-indigo-50 border border-indigo-500/25 light:border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-indigo-500/20 light:bg-indigo-100 text-indigo-300 light:text-indigo-700 flex items-center justify-center flex-shrink-0">
+                <FileDown size={18} />
+              </div>
+              <div>
+                <p className="text-xs font-black text-slate-100 light:text-slate-900">
+                  Save this routine as a PDF for offline gym use
+                </p>
+                <p className="text-[11px] text-slate-400 light:text-slate-600">
+                  Download once to view your workout anytime at the gym without needing internet or reloading.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-end sm:self-center">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                style={{ color: "#ffffff" }}
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all shadow"
+              >
+                <FileDown size={13} />
+                <span>Download / Save PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPdfPrompt(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 light:hover:text-slate-800 cursor-pointer"
+                title="Dismiss"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Routine Cards: Always rendered for Print/PDF (even when user is in Workout Mode on screen!) */}
+        <div className={viewMode === "cards" ? "space-y-4" : "hidden print:block print:space-y-3"}>
+            {/* Week Filter Tabs (when multi-week) */}
+            {hasMultipleWeeks && (
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterWeek("all");
+                    setFilterDayIdx("all");
+                  }}
+                  style={
+                    filterWeek === "all"
+                      ? { backgroundColor: "#4f46e5", color: "#ffffff", borderColor: "#4f46e5" }
+                      : undefined
+                  }
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer touch-manipulation border ${
+                    filterWeek === "all"
+                      ? "shadow-sm"
+                      : "bg-white/[0.04] light:bg-white text-slate-300 light:text-slate-700 border-white/10 light:border-slate-300 hover:text-white light:hover:text-slate-950"
+                  }`}
+                >
+                  All Weeks ({weekList.length})
+                </button>
+                {weekList.map((wk) => (
+                  <button
+                    key={wk}
+                    type="button"
+                    onClick={() => {
+                      setFilterWeek(wk);
+                      setFilterDayIdx("all");
+                    }}
+                    style={
+                      filterWeek === wk
+                        ? { backgroundColor: "#4f46e5", color: "#ffffff", borderColor: "#4f46e5" }
+                        : undefined
+                    }
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer touch-manipulation border ${
+                      filterWeek === wk
+                        ? "shadow-sm"
+                        : "bg-white/[0.04] light:bg-white text-slate-300 light:text-slate-700 border-white/10 light:border-slate-300 hover:text-white light:hover:text-slate-950"
+                    }`}
+                  >
+                    {wk}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Day Filter Pills */}
             {routine.days.length > 1 && (
               <div className="flex flex-wrap items-center gap-2 print:hidden">
                 <button
                   type="button"
                   onClick={() => setFilterDayIdx("all")}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                  style={
                     filterDayIdx === "all"
-                      ? "bg-teal-500/20 text-teal-300 light:bg-teal-600 light:text-white border-teal-500/40"
-                      : "bg-white/[0.03] light:bg-white text-slate-400 light:text-slate-600 border-white/10 light:border-slate-200 hover:text-slate-200 light:hover:text-slate-900"
+                      ? { backgroundColor: "#0d9488", color: "#ffffff", borderColor: "#0d9488" }
+                      : undefined
+                  }
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer touch-manipulation border ${
+                    filterDayIdx === "all"
+                      ? "shadow-sm"
+                      : "bg-white/[0.04] light:bg-white text-slate-300 light:text-slate-700 border-white/10 light:border-slate-300 hover:text-white light:hover:text-slate-950"
                   }`}
                 >
-                  All Days ({routine.days.length})
+                  All Days
                 </button>
-                {routine.days.map((d, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setFilterDayIdx(idx)}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                      filterDayIdx === idx
-                        ? "bg-teal-500/20 text-teal-300 light:bg-teal-600 light:text-white border-teal-500/40"
-                        : "bg-white/[0.03] light:bg-white text-slate-400 light:text-slate-600 border-white/10 light:border-slate-200 hover:text-slate-200 light:hover:text-slate-900"
-                    }`}
-                  >
-                    {d.dayLabel} • {d.focusTitle}
-                  </button>
-                ))}
+                {routine.days.map((d, idx) => {
+                  const wk = (d.weekLabel || "Week 1").trim() || "Week 1";
+                  if (filterWeek !== "all" && wk !== filterWeek) return null;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setFilterDayIdx(idx)}
+                      style={
+                        filterDayIdx === idx
+                          ? { backgroundColor: "#0d9488", color: "#ffffff", borderColor: "#0d9488" }
+                          : undefined
+                      }
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer touch-manipulation border ${
+                        filterDayIdx === idx
+                          ? "shadow-sm"
+                          : "bg-white/[0.04] light:bg-white text-slate-300 light:text-slate-700 border-white/10 light:border-slate-300 hover:text-white light:hover:text-slate-950"
+                      }`}
+                    >
+                      {hasMultipleWeeks && filterWeek === "all" ? `${wk} • ` : ""}
+                      {d.dayLabel} • {d.focusTitle}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
             {/* Day Cards Grid */}
             <div
-              className={`grid gap-5 ${
-                visibleDays.length === 1
-                  ? "grid-cols-1 max-w-2xl mx-auto"
+              className={`grid gap-5 print:grid-cols-2 print:gap-3 ${
+                viewMode === "cards" && filterDayIdx !== "all"
+                  ? "grid-cols-1 max-w-2xl mx-auto print:max-w-none print:grid-cols-2"
                   : "grid-cols-1 md:grid-cols-2"
               }`}
             >
-              {visibleDays.map(({ day, idx }) => {
+              {routine.days.map((day, idx) => {
+                const wk = (day.weekLabel || "Week 1").trim() || "Week 1";
+                const hiddenByWeek = filterWeek !== "all" && wk !== filterWeek;
+                const hiddenByDay = filterDayIdx !== "all" && filterDayIdx !== idx;
+                const isHiddenOnScreen = viewMode === "cards" && (hiddenByWeek || hiddenByDay);
                 const accent = DAY_ACCENTS[idx % DAY_ACCENTS.length];
                 return (
                   <div
                     key={idx}
-                    className="glass-card rounded-2xl overflow-hidden flex flex-col print:bg-white print:border print:border-slate-300 print:shadow-none print:break-inside-avoid"
+                    id={`pdf-day-${idx}`}
+                    className={`${
+                      isHiddenOnScreen ? "hidden print:flex" : "flex"
+                    } glass-card rounded-2xl overflow-hidden flex-col print:bg-white print:border print:border-slate-300 print:shadow-none print:break-inside-avoid`}
                   >
                     {/* Day Card Header */}
                     <div
-                      className={`p-5 bg-gradient-to-r ${accent.headerBg} border-b border-white/10 light:border-slate-200 flex items-center justify-between gap-3`}
+                      className={`p-4 sm:p-5 print:p-3 bg-gradient-to-r ${accent.headerBg} border-b border-white/10 light:border-slate-200 flex items-center justify-between gap-3`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className={`px-3 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider border ${accent.badge}`}
+                          className={`px-3 py-1.5 print:px-2 print:py-1 rounded-xl text-xs font-black uppercase tracking-wider border flex-shrink-0 ${accent.badge}`}
                         >
                           {day.dayLabel}
                         </span>
-                        <div>
-                          <h2 className="text-base sm:text-lg font-black text-slate-100 light:text-slate-900 print:text-black">
-                            {day.focusTitle}
-                          </h2>
-                          <p className="text-[11px] text-slate-400 light:text-slate-500">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h2 className="text-base sm:text-lg print:text-sm font-black text-slate-100 light:text-slate-900 print:text-black break-words">
+                              {day.focusTitle}
+                            </h2>
+                            {hasMultipleWeeks && (
+                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-500/15 light:bg-indigo-50 text-indigo-300 light:text-indigo-700 border border-indigo-500/30 light:border-indigo-200">
+                                {wk}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] print:text-[10px] text-slate-400 light:text-slate-500">
                             {day.exercises.length}{" "}
                             {day.exercises.length === 1 ? "exercise" : "exercises"}
                           </p>
@@ -424,7 +594,7 @@ export default function PublicGymGuidePage({
                     </div>
 
                     {/* Exercises Stack */}
-                    <div className="p-4 space-y-2.5 flex-1">
+                    <div className="p-3.5 sm:p-4 print:p-2.5 space-y-2.5 print:space-y-1.5 flex-1">
                       {day.exercises.length === 0 ? (
                         <p className="text-xs text-slate-500 text-center py-6">
                           Rest / Active Recovery
@@ -433,20 +603,20 @@ export default function PublicGymGuidePage({
                         day.exercises.map((ex, exIdx) => (
                           <div
                             key={exIdx}
-                            className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white/[0.03] light:bg-slate-50/90 border border-white/[0.06] light:border-slate-200/80 hover:border-teal-500/30 transition-colors print:bg-white print:border-slate-200"
+                            className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 sm:gap-3 p-3 print:p-2 rounded-xl bg-white/[0.03] light:bg-slate-50/90 border border-white/[0.06] light:border-slate-200/80 hover:border-teal-500/30 transition-colors print:bg-white print:border-slate-200"
                           >
-                            <div className="flex items-center gap-3 min-w-0">
+                            <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
                               <span
-                                className={`w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-black font-mono flex-shrink-0 ${accent.indexBg}`}
+                                className={`w-7 h-7 print:w-5 print:h-5 rounded-lg flex items-center justify-center text-[11px] print:text-[10px] font-black font-mono flex-shrink-0 ${accent.indexBg}`}
                               >
                                 {String(exIdx + 1).padStart(2, "0")}
                               </span>
                               <div className="min-w-0">
-                                <p className="text-sm font-bold text-slate-100 light:text-slate-900 truncate print:text-black">
+                                <p className="text-sm print:text-xs font-bold text-slate-100 light:text-slate-900 break-words print:text-black">
                                   {ex.name}
                                 </p>
                                 {ex.notes && (
-                                  <p className="text-[11px] text-slate-400 light:text-slate-600 mt-0.5">
+                                  <p className="text-[11px] print:text-[10px] text-slate-400 light:text-slate-600 mt-0.5 break-words">
                                     {ex.notes}
                                   </p>
                                 )}
@@ -454,9 +624,9 @@ export default function PublicGymGuidePage({
                             </div>
 
                             {(ex.sets || ex.reps) && (
-                              <div className="flex items-center gap-1.5 flex-shrink-0">
+                              <div className="flex items-center gap-1.5 flex-shrink-0 ml-9 sm:ml-0">
                                 <span
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold font-mono border ${accent.pill}`}
+                                  className={`px-2.5 py-1 print:px-2 print:py-0.5 rounded-lg text-[11px] print:text-[10px] font-bold font-mono border ${accent.pill}`}
                                 >
                                   {[ex.sets, ex.reps ? `${ex.reps} reps` : ""]
                                     .filter(Boolean)
@@ -472,8 +642,10 @@ export default function PublicGymGuidePage({
                 );
               })}
             </div>
-          </div>
-        ) : (
+        </div>
+
+        {/* Interactive Workout Checklist Mode (Screen only, never printed) */}
+        {viewMode === "checklist" && (
           /* Interactive Workout Checklist Mode */
           <div className="space-y-4 print:hidden">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -483,12 +655,18 @@ export default function PublicGymGuidePage({
                     key={idx}
                     type="button"
                     onClick={() => setSelectedDayIdx(idx)}
+                    style={
+                      selectedDayIdx === idx
+                        ? { backgroundColor: "#0d9488", color: "#ffffff", borderColor: "#0d9488" }
+                        : undefined
+                    }
                     className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                       selectedDayIdx === idx
-                        ? "bg-teal-500/20 text-teal-300 light:bg-teal-600 light:text-white border-teal-500/40 shadow"
-                        : "bg-white/[0.03] light:bg-white text-slate-400 light:text-slate-600 border-white/10 light:border-slate-200 hover:text-slate-200 light:hover:text-slate-900"
+                        ? "shadow"
+                        : "bg-white/[0.04] light:bg-white text-slate-300 light:text-slate-700 border-white/10 light:border-slate-300 hover:text-white light:hover:text-slate-950"
                     }`}
                   >
+                    {hasMultipleWeeks ? `${day.weekLabel || "Week 1"} • ` : ""}
                     {day.dayLabel}: {day.focusTitle}
                   </button>
                 ))}

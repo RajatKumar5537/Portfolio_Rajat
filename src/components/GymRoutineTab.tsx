@@ -34,6 +34,7 @@ export interface RoutineExercise {
 }
 
 export interface RoutineDay {
+  weekLabel?: string;
   dayLabel: string;
   focusTitle: string;
   exercises: RoutineExercise[];
@@ -145,10 +146,27 @@ function escapeHtml(value: string) {
 function exportRoutineToPdf(routine: GymRoutineItem, overrideMemberName?: string) {
   const memberToPrint =
     overrideMemberName !== undefined ? overrideMemberName : routine.memberName || "";
-  const cardsHtml = routine.days
+  const weekGroups: Array<{ weekLabel: string; items: Array<{ day: RoutineDay; idx: number }> }> = [];
+  routine.days.forEach((day, idx) => {
+    const wl = (day.weekLabel || "Week 1").trim() || "Week 1";
+    let group = weekGroups.find((g) => g.weekLabel === wl);
+    if (!group) {
+      group = { weekLabel: wl, items: [] };
+      weekGroups.push(group);
+    }
+    group.items.push({ day, idx });
+  });
+  const hasMultipleWeeks = weekGroups.length > 1;
+
+  const cardsHtml = weekGroups
     .map(
-      (day) => `
-      <div class="day-card">
+      (group) => `
+      ${hasMultipleWeeks ? `<div class="week-heading">${escapeHtml(group.weekLabel)}</div>` : ""}
+      <div class="grid">
+      ${group.items
+        .map(
+          ({ day, idx }) => `
+      <div class="day-card" id="pdf-day-${idx}">
         <div class="day-header">
           <span class="day-badge">${escapeHtml(day.dayLabel)}</span>
           <span class="day-title">${escapeHtml(day.focusTitle)}</span>
@@ -157,10 +175,10 @@ function exportRoutineToPdf(routine: GymRoutineItem, overrideMemberName?: string
         <div class="ex-list">
           ${day.exercises
             .map(
-              (ex, idx) => `
+              (ex, exIdx) => `
             <div class="ex-row">
               <div class="ex-left">
-                <span class="ex-idx">${String(idx + 1).padStart(2, "0")}</span>
+                <span class="ex-idx">${String(exIdx + 1).padStart(2, "0")}</span>
                 <div>
                   <div class="ex-name">${escapeHtml(ex.name)}</div>
                   ${ex.notes ? `<div class="ex-notes">${escapeHtml(ex.notes)}</div>` : ""}
@@ -178,6 +196,10 @@ function exportRoutineToPdf(routine: GymRoutineItem, overrideMemberName?: string
             )
             .join("")}
         </div>
+      </div>
+    `
+        )
+        .join("")}
       </div>
     `
     )
@@ -199,8 +221,12 @@ function exportRoutineToPdf(routine: GymRoutineItem, overrideMemberName?: string
     h1 { margin: 0 0 8px 0; font-size: 22px; font-weight: 900; }
     .meta { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: #475569; }
     .meta strong { color: #0f172a; }
-    .notes { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: #f0fdfa; border: 1px solid #99f6e4; font-size: 12px; color: #134e4a; }
-    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+    .notes { margin-top: 10px; padding: 8px 12px; border-radius: 8px; background: #f0fdfa; border: 1px solid #99f6e4; font-size: 11px; color: #134e4a; }
+    .jump-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
+    .jump-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #64748b; }
+    .jump-link { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px; background: #f0fdfa; border: 1px solid #99f6e4; color: #0f766e; text-decoration: none; }
+    .week-heading { font-size: 13px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; color: #0f766e; margin: 14px 0 8px 0; padding-bottom: 4px; border-bottom: 2px solid #99f6e4; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 8px; }
     .day-card { border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; break-inside: avoid; }
     .day-header { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; }
     .day-badge { font-size: 11px; font-weight: 900; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; background: #0d9488; color: #fff; }
@@ -234,8 +260,19 @@ function exportRoutineToPdf(routine: GymRoutineItem, overrideMemberName?: string
         ? `<div class="notes"><strong>Trainer's Guide:</strong> ${escapeHtml(routine.guideNotes)}</div>`
         : ""
     }
+  <div class="jump-bar">
+      <span class="jump-label">Jump to Day:</span>
+      ${routine.days
+        .map(
+          (d, idx) =>
+            `<a class="jump-link" href="#pdf-day-${idx}">${
+              hasMultipleWeeks ? `${escapeHtml(d.weekLabel || "Week 1")} • ` : ""
+            }${escapeHtml(d.dayLabel)} (${escapeHtml(d.focusTitle)})</a>`
+        )
+        .join("")}
+    </div>
   </div>
-  <div class="grid">${cardsHtml}</div>
+  <div>${cardsHtml}</div>
   <script>window.onload = function() { window.print(); };</script>
 </body>
 </html>`;
@@ -257,15 +294,19 @@ export default function GymRoutineTab({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [gymName, setGymName] = useState("");
+  const [isCustomGym, setIsCustomGym] = useState(false);
   const [memberName, setMemberName] = useState("");
+  const [isCustomMember, setIsCustomMember] = useState(false);
   const [trainerName, setTrainerName] = useState(defaultTrainerName || "Gym Trainer");
   const [goal, setGoal] = useState("General Fitness");
   const [isCustomGoal, setIsCustomGoal] = useState(false);
   const [customGoalInput, setCustomGoalInput] = useState("");
   const [guideNotes, setGuideNotes] = useState("");
   const [isPublic, setIsPublic] = useState(true);
+  const [activeWeek, setActiveWeek] = useState("Week 1");
   const [days, setDays] = useState<RoutineDay[]>([
     {
+      weekLabel: "Week 1",
       dayLabel: "Mon",
       focusTitle: "Upper body",
       exercises: [{ name: "", sets: "2 sets", reps: "10-12", notes: "" }],
@@ -288,6 +329,7 @@ export default function GymRoutineTab({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [qrRoutine, setQrRoutine] = useState<GymRoutineItem | null>(null);
+  const [customExerciseRows, setCustomExerciseRows] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     async function loadRoster() {
@@ -376,15 +418,19 @@ export default function GymRoutineTab({
     setEditingId(null);
     setTitle("");
     setGymName("");
+    setIsCustomGym(false);
     setMemberName("");
+    setIsCustomMember(false);
     setTrainerName(defaultTrainerName || "Gym Trainer");
     setGoal("General Fitness");
     setIsCustomGoal(false);
     setCustomGoalInput("");
     setGuideNotes("");
     setIsPublic(true);
+    setActiveWeek("Week 1");
     setDays([
       {
+        weekLabel: "Week 1",
         dayLabel: "Mon",
         focusTitle: "Upper body",
         exercises: [{ name: "", sets: "2 sets", reps: "10-12", notes: "" }],
@@ -397,20 +443,91 @@ export default function GymRoutineTab({
     if (!title.trim()) {
       setTitle("4-Day Upper / Lower Split");
     }
-    setDays(JSON.parse(JSON.stringify(SAMPLE_UPPER_LOWER_DAYS)));
+    setActiveWeek("Week 1");
+    setDays(
+      (JSON.parse(JSON.stringify(SAMPLE_UPPER_LOWER_DAYS)) as RoutineDay[]).map((d) => ({
+        ...d,
+        weekLabel: "Week 1",
+      }))
+    );
     setGuideNotes(
       "Warm up for 5-10 minutes before starting. Rest 60-90 seconds between sets and focus on controlled form."
     );
     setError("");
-    setSuccess("Loaded sample Upper/Lower split! Customize it or save to share.");
+    setSuccess("Loaded sample Upper/Lower split! Customize it or add Week 2 / Week 3.");
   };
 
-  const handleAddDay = () => {
-    const usedLabels = new Set(days.map((d) => d.dayLabel));
-    const nextDay = DAY_CHIPS.find((d) => !usedLabels.has(d)) || `Day ${days.length + 1}`;
+  const weekList = Array.from(
+    new Set(days.map((d) => (d.weekLabel || "Week 1").trim() || "Week 1"))
+  );
+
+  const activeWeekDays = days
+    .map((day, idx) => ({ day, idx }))
+    .filter(({ day }) => ((day.weekLabel || "Week 1").trim() || "Week 1") === activeWeek);
+
+  const handleAddWeek = () => {
+    const nextNum = weekList.length + 1;
+    let nextWeekLabel = `Week ${nextNum}`;
+    let counter = nextNum;
+    while (weekList.includes(nextWeekLabel)) {
+      counter += 1;
+      nextWeekLabel = `Week ${counter}`;
+    }
     setDays([
       ...days,
       {
+        weekLabel: nextWeekLabel,
+        dayLabel: "Mon",
+        focusTitle: "Upper body",
+        exercises: [{ name: "", sets: "2 sets", reps: "10-12", notes: "" }],
+      },
+    ]);
+    setActiveWeek(nextWeekLabel);
+  };
+
+  const handleDuplicateWeek = () => {
+    const nextNum = weekList.length + 1;
+    let nextWeekLabel = `Week ${nextNum}`;
+    let counter = nextNum;
+    while (weekList.includes(nextWeekLabel)) {
+      counter += 1;
+      nextWeekLabel = `Week ${counter}`;
+    }
+    const clonedDays: RoutineDay[] = activeWeekDays.map(({ day }) => ({
+      ...(JSON.parse(JSON.stringify(day)) as RoutineDay),
+      weekLabel: nextWeekLabel,
+    }));
+    setDays([...days, ...clonedDays]);
+    setActiveWeek(nextWeekLabel);
+    setSuccess(`Copied ${activeWeek} into ${nextWeekLabel}! Adjust sets/reps for progression.`);
+  };
+
+  const handleRemoveWeek = (weekToRemove: string) => {
+    if (weekList.length <= 1) return;
+    const remaining = days.filter(
+      (d) => ((d.weekLabel || "Week 1").trim() || "Week 1") !== weekToRemove
+    );
+    setDays(remaining);
+    const remainingWeeks = Array.from(
+      new Set(remaining.map((d) => (d.weekLabel || "Week 1").trim() || "Week 1"))
+    );
+    if (activeWeek === weekToRemove && remainingWeeks.length > 0) {
+      setActiveWeek(remainingWeeks[0]);
+    }
+  };
+
+  const handleAddDay = () => {
+    const usedLabels = new Set(activeWeekDays.map(({ day }) => day.dayLabel));
+    const nextDay = DAY_CHIPS.find((d) => !usedLabels.has(d));
+    if (!nextDay) {
+      setError(`All 7 days (Mon-Sun) are already in ${activeWeek}. Click "+ Add Week" for the next week!`);
+      return;
+    }
+    setError("");
+    setDays([
+      ...days,
+      {
+        weekLabel: activeWeek,
         dayLabel: nextDay,
         focusTitle: "Full body",
         exercises: [{ name: "", sets: "2 sets", reps: "10-12", notes: "" }],
@@ -419,7 +536,7 @@ export default function GymRoutineTab({
   };
 
   const handleRemoveDay = (dayIdx: number) => {
-    if (days.length <= 1) return;
+    if (activeWeekDays.length <= 1) return;
     setDays(days.filter((_, idx) => idx !== dayIdx));
   };
 
@@ -477,6 +594,7 @@ export default function GymRoutineTab({
 
     const cleanedDays = days
       .map((d) => ({
+        weekLabel: (d.weekLabel || "Week 1").trim() || "Week 1",
         dayLabel: d.dayLabel.trim(),
         focusTitle: d.focusTitle.trim(),
         exercises: d.exercises
@@ -559,11 +677,15 @@ export default function GymRoutineTab({
     }
     setGuideNotes(routine.guideNotes || "");
     setIsPublic(routine.isPublic);
-    setDays(
+    const loadedDays =
       routine.days && routine.days.length > 0
-        ? JSON.parse(JSON.stringify(routine.days))
-        : [{ dayLabel: "Mon", focusTitle: "Upper body", exercises: [] }]
-    );
+        ? (JSON.parse(JSON.stringify(routine.days)) as RoutineDay[]).map((d) => ({
+            ...d,
+            weekLabel: d.weekLabel || "Week 1",
+          }))
+        : [{ weekLabel: "Week 1", dayLabel: "Mon", focusTitle: "Upper body", exercises: [] }];
+    setDays(loadedDays);
+    setActiveWeek(loadedDays[0]?.weekLabel || "Week 1");
     setError("");
     setSuccess("");
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -636,11 +758,11 @@ export default function GymRoutineTab({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-white/10">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-teal-500/15 text-teal-400 border border-teal-500/30">
+              <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-md bg-teal-500/15 light:bg-teal-50 text-teal-400 light:text-teal-700 border border-teal-500/30 light:border-teal-200">
                 Trainer Studio
               </span>
               {editingId && (
-                <span className="text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-md bg-indigo-500/15 light:bg-indigo-50 text-indigo-300 light:text-indigo-700 border border-indigo-500/30 light:border-indigo-200">
                   Editing Routine
                 </span>
               )}
@@ -657,7 +779,8 @@ export default function GymRoutineTab({
             <button
               type="button"
               onClick={() => setShowRosterPanel(!showRosterPanel)}
-              className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 light:text-amber-700 border border-amber-500/30 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5"
+              style={{ color: "#ffffff" }}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 light:bg-slate-900 light:hover:bg-slate-800 border border-white/15 light:border-slate-900 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
             >
               <Building2 size={13} />
               <span>Manage Gyms &amp; Members ({gyms.length})</span>
@@ -666,7 +789,7 @@ export default function GymRoutineTab({
             <button
               type="button"
               onClick={handleLoadSample}
-              className="px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 light:text-indigo-700 border border-indigo-500/30 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5"
+              className="px-3.5 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 light:bg-indigo-50 light:hover:bg-indigo-100 text-indigo-300 light:text-indigo-700 border border-indigo-500/30 light:border-indigo-200 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5"
             >
               <Sparkles size={13} />
               <span>Load Sample 4-Day Split</span>
@@ -686,10 +809,10 @@ export default function GymRoutineTab({
 
         {/* Collapsible Gym & Member Directory Manager */}
         {showRosterPanel && (
-          <div className="mb-6 p-4 rounded-2xl bg-amber-500/5 border border-amber-500/25 space-y-4">
+          <div className="mb-6 p-4 rounded-2xl bg-slate-900/40 light:bg-slate-50 border border-white/15 light:border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
-              <h4 className="text-xs font-black uppercase tracking-wider text-amber-300 light:text-amber-800 flex items-center gap-2">
-                <Users size={14} />
+              <h4 className="text-xs font-black uppercase tracking-wider text-slate-200 light:text-slate-800 flex items-center gap-2">
+                <Users size={14} className="text-teal-400 light:text-teal-600" />
                 <span>Gym &amp; Member Directory</span>
               </h4>
               <button
@@ -720,7 +843,8 @@ export default function GymRoutineTab({
               <button
                 type="submit"
                 disabled={savingRoster}
-                className="md:col-span-2 px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold uppercase tracking-wider cursor-pointer inline-flex items-center justify-center gap-1.5"
+                style={{ color: "#ffffff" }}
+                className="md:col-span-2 px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-bold uppercase tracking-wider cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
                 {savingRoster ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
                 <span>Add</span>
@@ -804,17 +928,38 @@ export default function GymRoutineTab({
               />
             </div>
 
-            {/* GYM Name Dropdown / Input */}
+            {/* GYM Name Dropdown / Custom Input */}
             <div className="space-y-1">
-              <label className="text-[10px] uppercase font-bold tracking-widest text-amber-400">
-                GYM Name (Optional)
-              </label>
-              {gyms.length > 0 ? (
+              <div className="flex items-center justify-between">
+                <label className="text-[10px] uppercase font-bold tracking-widest text-amber-400">
+                  GYM Name (Optional)
+                </label>
+                {gyms.length > 0 && isCustomGym && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCustomGym(false);
+                      setGymName("");
+                    }}
+                    className="text-[10px] font-bold text-amber-300 hover:underline cursor-pointer"
+                  >
+                    Use List
+                  </button>
+                )}
+              </div>
+              {gyms.length > 0 && !isCustomGym ? (
                 <select
                   value={gymName}
                   onChange={(e) => {
-                    setGymName(e.target.value);
-                    setMemberName("");
+                    if (e.target.value === "__custom__") {
+                      setIsCustomGym(true);
+                      setGymName("");
+                      setMemberName("");
+                    } else {
+                      setGymName(e.target.value);
+                      setMemberName("");
+                      setIsCustomMember(false);
+                    }
                   }}
                   className="w-full bg-[#0d0d1a] light:bg-white border border-white/10 focus:border-amber-500/50 rounded-xl py-2.5 px-3 text-xs text-slate-200 light:text-slate-900 outline-none transition-all"
                 >
@@ -824,27 +969,49 @@ export default function GymRoutineTab({
                       {g.gymName} ({g.members.length} members)
                     </option>
                   ))}
+                  <option value="__custom__">+ Custom Gym Name...</option>
                 </select>
               ) : (
                 <input
                   type="text"
                   value={gymName}
                   onChange={(e) => setGymName(e.target.value)}
-                  placeholder="Add gyms via Manage Gyms"
+                  placeholder="Enter custom gym name"
                   className="w-full bg-white/[0.02] border border-white/10 focus:border-amber-500/50 rounded-xl py-2.5 px-3.5 text-xs text-slate-200 light:text-slate-900 outline-none transition-all"
                 />
               )}
             </div>
 
-            {/* GYM Member Dropdown (populated from selected Gym!) */}
+            {/* GYM Member Dropdown / Custom Input */}
             <div className="space-y-1">
-              <label className="text-[10px] uppercase font-bold tracking-widest text-slate-400">
-                GYM Member Name
-              </label>
-              {availableMembersForGym.length > 0 ? (
+              <div className="flex items-center justify-between">
+                <label className="text-[10px] uppercase font-bold tracking-widest text-slate-400">
+                  GYM Member Name
+                </label>
+                {availableMembersForGym.length > 0 && isCustomMember && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCustomMember(false);
+                      setMemberName("");
+                    }}
+                    className="text-[10px] font-bold text-teal-300 hover:underline cursor-pointer"
+                  >
+                    Use List
+                  </button>
+                )}
+              </div>
+              {availableMembersForGym.length > 0 && !isCustomMember ? (
                 <select
                   value={memberName}
-                  onChange={(e) => setMemberName(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value === "__custom__") {
+                      setIsCustomMember(true);
+                      setMemberName("");
+                    } else {
+                      setMemberName(e.target.value);
+                    }
+                  }}
                   className="w-full bg-[#0d0d1a] light:bg-white border border-white/10 focus:border-teal-500/50 rounded-xl py-2.5 px-3 text-xs text-slate-200 light:text-slate-900 outline-none transition-all"
                 >
                   <option value="">All / General Member</option>
@@ -853,13 +1020,14 @@ export default function GymRoutineTab({
                       {m}
                     </option>
                   ))}
+                  <option value="__custom__">+ Custom Member Name...</option>
                 </select>
               ) : (
                 <input
                   type="text"
                   value={memberName}
                   onChange={(e) => setMemberName(e.target.value)}
-                  placeholder="e.g. Rahul / General Member"
+                  placeholder="Type custom member name"
                   className="w-full bg-white/[0.02] border border-white/10 focus:border-teal-500/50 rounded-xl py-2.5 px-3.5 text-xs text-slate-200 light:text-slate-900 outline-none transition-all"
                 />
               )}
@@ -952,25 +1120,90 @@ export default function GymRoutineTab({
             </div>
           </div>
 
-          {/* Weekly Schedule Days Builder */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Multi-Week & Daily Schedule Builder */}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-xs font-black uppercase tracking-widest text-slate-300 light:text-slate-800 flex items-center gap-2">
-                <Calendar size={14} className="text-teal-400" />
-                <span>Weekly Schedule ({days.length} {days.length === 1 ? "Day" : "Days"})</span>
+                <Calendar size={14} className="text-teal-400 light:text-teal-600" />
+                <span>
+                  Schedule ({weekList.length} {weekList.length === 1 ? "Week" : "Weeks"} •{" "}
+                  {days.length} {days.length === 1 ? "Day" : "Days"})
+                </span>
               </h4>
-              <button
-                type="button"
-                onClick={handleAddDay}
-                className="px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5"
-              >
-                <Plus size={13} />
-                <span>Add Day</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleDuplicateWeek}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 light:bg-indigo-50 light:hover:bg-indigo-100 text-indigo-300 light:text-indigo-700 border border-indigo-500/30 light:border-indigo-200 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Copy size={12} />
+                  <span>Copy {activeWeek} to Next</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddWeek}
+                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 light:bg-slate-900 light:hover:bg-slate-800 border border-white/15 light:border-slate-900 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5"
+                  style={{ color: "#ffffff" }}
+                >
+                  <Plus size={12} />
+                  <span>Add Week</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddDay}
+                  className="px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 light:bg-teal-50 light:hover:bg-teal-100 text-teal-300 light:text-teal-800 border border-teal-500/30 light:border-teal-300 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <Plus size={13} />
+                  <span>Add Day ({activeWeek})</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Week Tabs */}
+            <div className="flex flex-wrap items-center gap-2 pb-1">
+              {weekList.map((wk) => {
+                const count = days.filter(
+                  (d) => ((d.weekLabel || "Week 1").trim() || "Week 1") === wk
+                ).length;
+                const isSelected = activeWeek === wk;
+                return (
+                  <div key={wk} className="inline-flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => setActiveWeek(wk)}
+                      style={
+                        isSelected
+                          ? { backgroundColor: "#0d9488", color: "#ffffff", borderColor: "#0d9488" }
+                          : undefined
+                      }
+                      className={`px-3.5 py-1.5 ${
+                        weekList.length > 1 ? "rounded-l-xl" : "rounded-xl"
+                      } text-xs font-bold border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                        isSelected
+                          ? "shadow-sm"
+                          : "bg-white/[0.03] light:bg-white text-slate-300 light:text-slate-700 border-white/10 light:border-slate-300 hover:text-white light:hover:text-slate-950"
+                      }`}
+                    >
+                      <span>{wk}</span>
+                      <span className="text-[10px] opacity-80">({count}d)</span>
+                    </button>
+                    {weekList.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveWeek(wk)}
+                        className="px-2 py-1.5 rounded-r-xl border border-l-0 border-white/10 light:border-slate-300 bg-white/[0.02] light:bg-slate-100 text-slate-400 hover:text-rose-400 cursor-pointer"
+                        title={`Delete ${wk}`}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {days.map((day, dayIdx) => (
+              {activeWeekDays.map(({ day, idx: dayIdx }) => (
                 <div
                   key={dayIdx}
                   className="p-4 rounded-2xl bg-white/[0.02] border border-white/10 space-y-3"
@@ -983,7 +1216,7 @@ export default function GymRoutineTab({
                         value={day.dayLabel}
                         onChange={(e) => handleUpdateDay(dayIdx, "dayLabel", e.target.value)}
                         placeholder="Day (e.g. Mon)"
-                        className="w-20 bg-teal-500/10 border border-teal-500/30 rounded-lg px-2.5 py-1.5 text-xs font-bold text-teal-300 outline-none text-center"
+                        className="w-20 bg-teal-500/10 light:bg-teal-50 border border-teal-500/30 light:border-teal-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-teal-300 light:text-teal-800 outline-none text-center"
                       />
                       <input
                         type="text"
@@ -993,7 +1226,7 @@ export default function GymRoutineTab({
                         className="flex-1 bg-white/[0.03] border border-white/10 focus:border-teal-500/40 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-200 light:text-slate-900 outline-none"
                       />
                     </div>
-                    {days.length > 1 && (
+                    {activeWeekDays.length > 1 && (
                       <button
                         type="button"
                         onClick={() => handleRemoveDay(dayIdx)}
@@ -1025,49 +1258,97 @@ export default function GymRoutineTab({
 
                   {/* Exercises List */}
                   <div className="space-y-2">
-                    {day.exercises.map((ex, exIdx) => (
-                      <div
-                        key={exIdx}
-                        className="grid grid-cols-12 gap-1.5 items-center bg-black/20 light:bg-slate-50 p-2 rounded-xl border border-white/5"
-                      >
-                        <input
-                          type="text"
-                          list="gym-routine-preset-exercises"
-                          value={ex.name}
-                          onChange={(e) =>
-                            handleUpdateExercise(dayIdx, exIdx, "name", e.target.value)
-                          }
-                          placeholder="Exercise name"
-                          className="col-span-6 bg-transparent border border-white/10 focus:border-teal-500/40 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 light:text-slate-900 outline-none"
-                        />
-                        <input
-                          type="text"
-                          value={ex.sets}
-                          onChange={(e) =>
-                            handleUpdateExercise(dayIdx, exIdx, "sets", e.target.value)
-                          }
-                          placeholder="Sets"
-                          className="col-span-3 bg-transparent border border-white/10 focus:border-teal-500/40 rounded-lg px-2 py-1.5 text-xs text-slate-200 light:text-slate-900 outline-none text-center"
-                        />
-                        <input
-                          type="text"
-                          value={ex.reps}
-                          onChange={(e) =>
-                            handleUpdateExercise(dayIdx, exIdx, "reps", e.target.value)
-                          }
-                          placeholder="Reps"
-                          className="col-span-2 bg-transparent border border-white/10 focus:border-teal-500/40 rounded-lg px-2 py-1.5 text-xs text-slate-200 light:text-slate-900 outline-none text-center"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveExercise(dayIdx, exIdx)}
-                          className="col-span-1 flex items-center justify-center p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
-                          title="Remove exercise"
+                    {day.exercises.map((ex, exIdx) => {
+                      const rowKey = `${dayIdx}-${exIdx}`;
+                      const isNonPreset =
+                        Boolean(ex.name.trim()) && !presetExercises.includes(ex.name);
+                      const isCustomMode = Boolean(customExerciseRows[rowKey]) || isNonPreset;
+
+                      return (
+                        <div
+                          key={exIdx}
+                          className="grid grid-cols-12 gap-1.5 items-center bg-black/20 light:bg-slate-50 p-2 rounded-xl border border-white/5"
                         >
-                          <X size={13} />
-                        </button>
-                      </div>
-                    ))}
+                            {isCustomMode ? (
+                              <div className="col-span-6 flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  value={ex.name}
+                                  onChange={(e) =>
+                                    handleUpdateExercise(dayIdx, exIdx, "name", e.target.value)
+                                  }
+                                  placeholder="Enter custom exercise..."
+                                  className="w-full bg-transparent border border-teal-500/40 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 light:text-slate-900 outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCustomExerciseRows((prev) => ({
+                                      ...prev,
+                                      [rowKey]: false,
+                                    }));
+                                    handleUpdateExercise(dayIdx, exIdx, "name", "");
+                                  }}
+                                  className="px-1.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-[10px] font-bold text-slate-400 hover:text-teal-300 cursor-pointer flex-shrink-0"
+                                  title="Back to exercise dropdown"
+                                >
+                                  List
+                                </button>
+                              </div>
+                            ) : (
+                              <select
+                                value={ex.name}
+                                onChange={(e) => {
+                                  if (e.target.value === "__custom__") {
+                                    setCustomExerciseRows((prev) => ({
+                                      ...prev,
+                                      [rowKey]: true,
+                                    }));
+                                    handleUpdateExercise(dayIdx, exIdx, "name", "");
+                                  } else {
+                                    handleUpdateExercise(dayIdx, exIdx, "name", e.target.value);
+                                  }
+                                }}
+                                className="col-span-6 bg-[#0d0d1a] light:bg-white border border-white/10 focus:border-teal-500/40 rounded-lg px-2 py-1.5 text-xs text-slate-200 light:text-slate-900 outline-none"
+                              >
+                                <option value="">-- Select Exercise --</option>
+                                <option value="__custom__">+ Add Custom Exercise...</option>
+                                {presetExercises.map((preset) => (
+                                  <option key={preset} value={preset}>
+                                    {preset}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            <input
+                              type="text"
+                              value={ex.sets}
+                              onChange={(e) =>
+                                handleUpdateExercise(dayIdx, exIdx, "sets", e.target.value)
+                              }
+                              placeholder="Sets"
+                              className="col-span-3 bg-transparent border border-white/10 focus:border-teal-500/40 rounded-lg px-2 py-1.5 text-xs text-slate-200 light:text-slate-900 outline-none text-center"
+                            />
+                            <input
+                              type="text"
+                              value={ex.reps}
+                              onChange={(e) =>
+                                handleUpdateExercise(dayIdx, exIdx, "reps", e.target.value)
+                              }
+                              placeholder="Reps"
+                              className="col-span-2 bg-transparent border border-white/10 focus:border-teal-500/40 rounded-lg px-2 py-1.5 text-xs text-slate-200 light:text-slate-900 outline-none text-center"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveExercise(dayIdx, exIdx)}
+                              className="col-span-1 flex items-center justify-center p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                              title="Remove exercise"
+                            >
+                              <X size={13} />
+                            </button>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <button
@@ -1087,7 +1368,8 @@ export default function GymRoutineTab({
             <button
               type="submit"
               disabled={saving}
-              className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-white text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-lg shadow-teal-500/20 inline-flex items-center gap-2"
+              style={{ color: "#ffffff" }}
+              className="px-6 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 disabled:opacity-50 text-xs font-black uppercase tracking-wider transition-all cursor-pointer shadow-lg shadow-teal-500/20 inline-flex items-center gap-2"
             >
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Share2 size={14} />}
               <span>{editingId ? "Save Changes" : "Save & Generate Share Link"}</span>
@@ -1137,24 +1419,24 @@ export default function GymRoutineTab({
                             {routine.title}
                           </h4>
                           {routine.gymName && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 inline-flex items-center gap-1">
-                              <Building2 size={10} />
+                            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-white/[0.06] light:bg-slate-100 text-slate-200 light:text-slate-800 border border-white/15 light:border-slate-300 inline-flex items-center gap-1">
+                              <Building2 size={10} className="text-teal-400 light:text-teal-600" />
                               {routine.gymName}
                             </span>
                           )}
                           {routine.goal && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+                            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-md bg-indigo-500/15 light:bg-indigo-50 text-indigo-300 light:text-indigo-700 border border-indigo-500/30 light:border-indigo-200">
                               {routine.goal}
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-3 text-[11px] text-slate-400 mt-1 flex-wrap">
+                        <div className="flex items-center gap-3 text-[11px] text-slate-400 light:text-slate-600 mt-1.5 flex-wrap">
                           <span className="inline-flex items-center gap-1">
-                            <User size={11} className="text-teal-400" />
-                            Trainer: {routine.trainerName}
+                            <User size={11} className="text-teal-400 light:text-teal-600" />
+                            Trainer: <strong className="text-slate-200 light:text-slate-800">{routine.trainerName}</strong>
                           </span>
                           {routine.memberName && (
-                            <span className="inline-flex items-center gap-1 text-amber-300">
+                            <span className="inline-flex items-center gap-1 text-teal-300 light:text-teal-700 font-semibold">
                               • Member: {routine.memberName}
                             </span>
                           )}
@@ -1168,10 +1450,10 @@ export default function GymRoutineTab({
                         type="button"
                         onClick={() => handleTogglePublic(routine)}
                         disabled={togglingId === routine._id}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider border cursor-pointer flex items-center gap-1 flex-shrink-0 ${
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider border cursor-pointer flex items-center gap-1 flex-shrink-0 transition-all ${
                           routine.isPublic
-                            ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                            : "bg-slate-500/15 text-slate-400 border-white/10"
+                            ? "bg-emerald-500/15 light:bg-emerald-50 text-emerald-300 light:text-emerald-700 border-emerald-500/30 light:border-emerald-200"
+                            : "bg-slate-500/15 light:bg-slate-100 text-slate-400 light:text-slate-600 border-white/10 light:border-slate-300"
                         }`}
                       >
                         {togglingId === routine._id ? (
@@ -1234,7 +1516,8 @@ export default function GymRoutineTab({
                             : routine.memberName
                         )
                       }
-                      className="px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5"
+                      style={{ color: "#ffffff" }}
+                      className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
                     >
                       <FileDown size={12} />
                       <span>Download PDF (Zero Server Load)</span>
@@ -1242,12 +1525,13 @@ export default function GymRoutineTab({
                   </div>
 
                   {/* Action Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10 light:border-slate-200">
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
                         onClick={() => setQrRoutine(routine)}
-                        className="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 light:text-amber-700 border border-amber-500/30 text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5"
+                        style={{ color: "#ffffff" }}
+                        className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 light:bg-slate-900 light:hover:bg-slate-800 border border-white/15 light:border-slate-900 text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
                       >
                         <QrCode size={12} />
                         <span>Show QR</span>
@@ -1256,7 +1540,7 @@ export default function GymRoutineTab({
                       <button
                         type="button"
                         onClick={() => handleCopyShareLink(routine)}
-                        className="px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 text-teal-300 border border-teal-500/30 text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 light:bg-teal-50 light:hover:bg-teal-100 text-teal-300 light:text-teal-800 border border-teal-500/30 light:border-teal-300 text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5"
                       >
                         {copiedId === routine._id ? <Check size={12} /> : <Copy size={12} />}
                         <span>{copiedId === routine._id ? "Copied Link!" : "Copy Share Link"}</span>
@@ -1265,7 +1549,7 @@ export default function GymRoutineTab({
                       <button
                         type="button"
                         onClick={() => handleShareWhatsApp(routine)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 light:bg-emerald-50 light:hover:bg-emerald-100 text-emerald-300 light:text-emerald-800 border border-emerald-500/30 light:border-emerald-300 text-[11px] font-bold transition-all cursor-pointer inline-flex items-center gap-1.5"
                       >
                         <MessageCircle size={12} />
                         <span>WhatsApp</span>
@@ -1275,7 +1559,7 @@ export default function GymRoutineTab({
                         href={`/gym-guide/${routine.shareId}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 border border-white/10 text-[11px] font-bold transition-all inline-flex items-center gap-1.5"
+                        className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] light:bg-slate-100 light:hover:bg-slate-200 text-slate-300 light:text-slate-800 border border-white/10 light:border-slate-300 text-[11px] font-bold transition-all inline-flex items-center gap-1.5"
                       >
                         <ExternalLink size={12} />
                         <span>Preview</span>
