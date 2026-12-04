@@ -50,6 +50,10 @@ const UserSchema = new Schema(
       enum: ["user", "admin"],
       default: "user",
     },
+    canManageGymRoutines: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,
@@ -63,6 +67,7 @@ export interface IUserDocument {
   password: string;
   securityPin?: string;
   role?: string;
+  canManageGymRoutines?: boolean;
   avatar?: string;
   statusMessage?: string;
   isOnline?: boolean;

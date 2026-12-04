@@ -24,6 +24,7 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { targetUserId, targetEmail, newPassword, newSecurityPin } = body;
 
+    // Note: Email is strictly immutable during password resets; only password (and optional PIN) may be updated.
     if (!newPassword || typeof newPassword !== "string" || newPassword.trim().length < 6) {
       return NextResponse.json(
         { error: "Password must be at least 6 characters long." },
@@ -83,7 +84,7 @@ export async function POST(req: Request) {
         hasSecurityPin: Boolean(user.securityPin),
       },
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Admin Password Reset Error:", error);
     return NextResponse.json(
       { error: "Internal server error resetting password." },

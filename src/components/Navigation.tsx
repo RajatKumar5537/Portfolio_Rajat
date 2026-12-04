@@ -5,12 +5,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import {
-  BookOpen, CreditCard, Apple, LayoutDashboard, LogOut, User, Sun, Moon, Activity, Heart, Timer, Square, SlidersHorizontal, Shield
+  BookOpen, CreditCard, Apple, LayoutDashboard, LogOut, User, Sun, Moon, Activity, Heart, Timer, Square, SlidersHorizontal, Shield, KeyRound
 } from "lucide-react";
 import { useModules } from "@/lib/useModules";
 import { isAdminEmail } from "@/lib/admin";
 import ModuleSettingsModal from "@/components/ModuleSettingsModal";
 import SecretChatModal from "@/components/SecretChatModal";
+import UserPasswordModal from "@/components/UserPasswordModal";
 
 export default function Navigation() {
   const pathname = usePathname();
@@ -20,6 +21,7 @@ export default function Navigation() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Stealth Secret Chat Modal state & triple-click listener for Wellness navbar item
@@ -309,6 +311,16 @@ export default function Navigation() {
                   <button
                     onClick={() => {
                       setShowProfileDropdown(false);
+                      setShowPasswordModal(true);
+                    }}
+                    className="w-full text-left flex items-center gap-2 text-teal-400 light:text-teal-600 hover:underline font-bold text-[11px] py-1 cursor-pointer"
+                  >
+                    <KeyRound size={12} />
+                    <span>Reset Password &amp; PIN</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowProfileDropdown(false);
                       setShowSettingsModal(true);
                     }}
                     className="w-full text-left flex items-center gap-2 text-indigo-400 light:text-indigo-600 hover:underline font-bold text-[11px] py-1 cursor-pointer"
@@ -403,6 +415,14 @@ export default function Navigation() {
     <ModuleSettingsModal
       isOpen={showSettingsModal}
       onClose={() => setShowSettingsModal(false)}
+    />
+
+    {/* User Password & Security PIN Modal */}
+    <UserPasswordModal
+      isOpen={showPasswordModal}
+      onClose={() => setShowPasswordModal(false)}
+      userEmail={session?.user?.email || ""}
+      userName={session?.user?.name || ""}
     />
 
     {/* Stealth Secret Chat Modal */}

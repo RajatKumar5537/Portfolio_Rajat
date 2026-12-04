@@ -7,7 +7,7 @@ import Navigation from "@/components/Navigation";
 import { isAdminEmail } from "@/lib/admin";
 import {
   Shield, KeyRound, Search, RefreshCw, User, Check, Copy, AlertCircle,
-  Lock, Key, Sparkles, CheckCircle2, X, Eye, EyeOff, Loader2, Calendar, Phone, Clock, Activity
+  Lock, Key, Sparkles, CheckCircle2, X, Eye, EyeOff, Loader2, Calendar, Phone, Clock, Activity, Dumbbell
 } from "lucide-react";
 
 interface AdminUser {
@@ -15,6 +15,7 @@ interface AdminUser {
   name: string;
   email: string;
   role: string;
+  canManageGymRoutines?: boolean;
   hasSecurityPin: boolean;
   createdAt: string;
   lastSeen?: string;
@@ -65,6 +66,7 @@ export default function AdminPage() {
   const [resetSuccess, setResetSuccess] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [togglingGymUserId, setTogglingGymUserId] = useState<string | null>(null);
 
   const userEmail = session?.user?.email?.toLowerCase();
   const isAuthorized = isAdminEmail(userEmail);
@@ -113,6 +115,34 @@ export default function AdminPage() {
   const generateRandomPin = () => {
     const pin = Math.floor(1000 + Math.random() * 9000).toString();
     setNewPin(pin);
+  };
+
+  const handleToggleGymPermission = async (user: AdminUser) => {
+    const nextValue = !Boolean(user.canManageGymRoutines);
+    setTogglingGymUserId(user.id);
+    setErrorMessage(null);
+    try {
+      const res = await fetch("/api/admin/users/gym-permission", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id, canManageGymRoutines: nextValue }),
+      });
+      if (res.ok) {
+        setUsers((prev) =>
+          prev.map((item) =>
+            item.id === user.id ? { ...item, canManageGymRoutines: nextValue } : item
+          )
+        );
+      } else {
+        const data = await res.json();
+        setErrorMessage(data.error || "Failed to update Gym Trainer permission.");
+      }
+    } catch (err) {
+      console.error("Error toggling gym permission:", err);
+      setErrorMessage("Network error updating permission.");
+    } finally {
+      setTogglingGymUserId(null);
+    }
   };
 
   const handleOpenResetModal = (user: AdminUser) => {
@@ -272,7 +302,15 @@ export default function AdminPage() {
             </div>
 
             {/* Actions & Search */}
-            <div className="flex items-center gap-3 w-full md:w-auto">
+            <div className="flex items-center gap-3 w-full md:w-auto flex-wrap">
+              <a
+                href="/wellness?tab=gym_routine"
+                className="px-3.5 py-2 rounded-xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-300 text-xs font-bold uppercase tracking-wider transition-all inline-flex items-center gap-1.5 flex-shrink-0"
+              >
+                <Dumbbell size={14} />
+                <span>Open Gym Routine</span>
+              </a>
+
               <div className="relative flex-grow md:w-64">
                 <Search
                   size={14}
@@ -306,6 +344,7 @@ export default function AdminPage() {
                   <tr className="border-b border-white/10 bg-white/[0.02] text-[10px] font-black uppercase tracking-wider text-slate-400 font-mono">
                     <th className="py-3 px-4">User</th>
                     <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">Gym Trainer</th>
                     <th className="py-3 px-4">Security PIN</th>
                     <th className="py-3 px-4">Last Entry</th>
                     <th className="py-3 px-4 hidden md:table-cell">Joined Date</th>
@@ -315,7 +354,7 @@ export default function AdminPage() {
                 <tbody className="divide-y divide-white/5 text-xs">
                   {filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-500 font-mono text-xs">
+                      <td colSpan={7} className="py-12 text-center text-slate-500 font-mono text-xs">
                         No user accounts match your search.
                       </td>
                     </tr>
@@ -363,6 +402,38 @@ export default function AdminPage() {
                               <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-500/15 text-slate-400 border border-slate-500/20 w-max inline-block">
                                 User
                               </span>
+                            )}
+                          </td>
+
+                          {/* Gym Trainer Permission */}
+                          <td className="py-3.5 px-4 font-mono">
+                            {isCurrentUserAdmin ? (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/30 inline-flex items-center gap-1 w-max">
+                                <Dumbbell size={10} /> Full Access
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleGymPermission(u)}
+                                disabled={togglingGymUserId === u.id}
+                                className={`px-3 py-1.5 rounded-xl text-[10px] font-bold uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                                  u.canManageGymRoutines
+                                    ? "bg-teal-500/20 text-teal-300 border-teal-500/40 hover:bg-rose-500/15 hover:text-rose-300 hover:border-rose-500/30"
+                                    : "bg-teal-600/15 text-teal-300 border-teal-500/30 hover:bg-teal-600 hover:text-white"
+                                }`}
+                                title={
+                                  u.canManageGymRoutines
+                                    ? "Click to revoke Gym Routine & Guide access"
+                                    : "Click to grant Gym Routine & Guide access"
+                                }
+                              >
+                                {togglingGymUserId === u.id ? (
+                                  <Loader2 size={11} className="animate-spin" />
+                                ) : (
+                                  <Dumbbell size={11} />
+                                )}
+                                <span>{u.canManageGymRoutines ? "Allowed (Revoke)" : "Grant Access"}</span>
+                              </button>
                             )}
                           </td>
 
@@ -429,13 +500,34 @@ export default function AdminPage() {
 
                           {/* Action Button */}
                           <td className="py-3.5 px-4 text-right">
-                            <button
-                              onClick={() => handleOpenResetModal(u)}
-                              className="px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 hover:border-indigo-500 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer shadow-sm inline-flex items-center gap-1.5"
-                            >
-                              <KeyRound size={12} />
-                              <span>Reset Password</span>
-                            </button>
+                            <div className="inline-flex items-center justify-end gap-2">
+                              {!isCurrentUserAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleGymPermission(u)}
+                                  disabled={togglingGymUserId === u.id}
+                                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold uppercase tracking-wider border transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                                    u.canManageGymRoutines
+                                      ? "bg-teal-500/20 text-teal-300 border-teal-500/40 hover:bg-rose-500/15 hover:text-rose-300 hover:border-rose-500/30"
+                                      : "bg-teal-600/20 hover:bg-teal-600 text-teal-300 hover:text-white border-teal-500/30"
+                                  }`}
+                                >
+                                  {togglingGymUserId === u.id ? (
+                                    <Loader2 size={12} className="animate-spin" />
+                                  ) : (
+                                    <Dumbbell size={12} />
+                                  )}
+                                  <span>{u.canManageGymRoutines ? "Gym: On" : "Grant Gym"}</span>
+                                </button>
+                              )}
+                              <button
+                                onClick={() => handleOpenResetModal(u)}
+                                className="px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white border border-indigo-500/30 hover:border-indigo-500 text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer shadow-sm inline-flex items-center gap-1.5"
+                              >
+                                <KeyRound size={12} />
+                                <span>Reset Password</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -540,6 +632,21 @@ export default function AdminPage() {
             ) : (
               /* Reset Form */
               <form onSubmit={handleExecuteReset} className="py-4 space-y-4">
+                {/* Locked Account Email (Read-Only) */}
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <Lock size={11} />
+                    <span>Account Email (Locked — Cannot Be Changed)</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={selectedUser.email}
+                    readOnly
+                    disabled
+                    className="w-full bg-white/[0.02] border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-400 font-mono cursor-not-allowed opacity-80"
+                  />
+                </div>
+
                 {/* New Password Field */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
@@ -561,6 +668,7 @@ export default function AdminPage() {
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Enter new password"
+                      autoComplete="new-password"
                       required
                       minLength={6}
                       className="w-full bg-[#131322] border border-white/10 rounded-xl px-3 py-2 text-xs text-slate-100 font-mono outline-none focus:border-indigo-500 pr-10"

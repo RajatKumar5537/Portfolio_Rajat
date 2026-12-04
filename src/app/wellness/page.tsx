@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Navigation from "@/components/Navigation";
+import GymRoutineTab, { GymRoutineItem } from "@/components/GymRoutineTab";
 import { useModules } from "@/lib/useModules";
 import { 
   Activity, Moon, Trash2, Calendar, Award, Info, Loader2, Plus, Sparkles, 
-  ChevronLeft, ChevronRight, Pencil, Check, X, Dumbbell, Flame, Clock, Brain, FileText
+  ChevronLeft, ChevronRight, Pencil, Check, X, Dumbbell, Flame, Clock, Brain, FileText, Share2
 } from "lucide-react";
 
 interface ExerciseSet {
@@ -30,6 +31,18 @@ export default function WellnessPage() {
   
   // Tabs for the log history: 'exercise' | 'sleep'
   const [activeLogTab, setActiveLogTab] = useState<"exercise" | "sleep">("exercise");
+
+  // Gym Trainer Routine Tab states (permission-gated by admin)
+  const [hasGymTrainerPermission, setHasGymTrainerPermission] = useState(false);
+  const [gymRoutines, setGymRoutines] = useState<GymRoutineItem[]>([]);
+  const [trainerName, setTrainerName] = useState("Gym Trainer");
+  const [activeWellnessView, setActiveWellnessView] = useState<"tracker" | "gym_routine">(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("tab") === "gym_routine") return "gym_routine";
+    }
+    return "tracker";
+  });
 
   // Inline edit state
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
@@ -294,10 +307,21 @@ export default function WellnessPage() {
 
   const fetchWellnessLogs = async () => {
     try {
-      const res = await fetch("/api/tracking/wellness");
+      const [res, routineRes] = await Promise.all([
+        fetch("/api/tracking/wellness"),
+        fetch("/api/tracking/gym-routines"),
+      ]);
       const data = await res.json();
       if (Array.isArray(data)) {
         setWellnessLogs(data);
+      }
+      if (routineRes.ok) {
+        const routineData = await routineRes.json();
+        setHasGymTrainerPermission(Boolean(routineData.hasPermission));
+        if (routineData.trainerName) setTrainerName(routineData.trainerName);
+        if (Array.isArray(routineData.routines)) {
+          setGymRoutines(routineData.routines);
+        }
       }
     } catch (err) {
       console.error(err);
@@ -798,6 +822,48 @@ export default function WellnessPage() {
             </div>
           </div>
 
+          {hasGymTrainerPermission && (
+            <div className="mb-6 flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-white/[0.02] border border-white/10 w-fit">
+              <button
+                type="button"
+                onClick={() => setActiveWellnessView("tracker")}
+                className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 ${
+                  activeWellnessView === "tracker"
+                    ? "bg-teal-500/15 text-teal-300 border border-teal-500/30 shadow"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+              >
+                <Activity size={14} />
+                <span>Daily Tracker</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveWellnessView("gym_routine")}
+                className={`px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 ${
+                  activeWellnessView === "gym_routine"
+                    ? "bg-teal-500/15 text-teal-300 border border-teal-500/30 shadow"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+              >
+                <Share2 size={14} />
+                <span>Gym Routine &amp; Guide</span>
+                {gymRoutines.length > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-teal-500/20 text-teal-300">
+                    {gymRoutines.length}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
+
+          {hasGymTrainerPermission && activeWellnessView === "gym_routine" ? (
+            <GymRoutineTab
+              routines={gymRoutines}
+              setRoutines={setGymRoutines}
+              defaultTrainerName={trainerName}
+              presetExercises={presetExercises}
+            />
+          ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             {/* Form Column */}
             <div className="lg:col-span-1 space-y-6">
@@ -1594,6 +1660,7 @@ export default function WellnessPage() {
               </div>
             </div>
           </div>
+          )}
         </main>
       </div>
 

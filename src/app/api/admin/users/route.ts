@@ -139,19 +139,21 @@ export async function GET() {
     await dbConnect();
 
     const users = await User.find({})
-      .select("name email role securityPin createdAt lastSeen statusMessage")
+      .select("name email role securityPin canManageGymRoutines createdAt lastSeen statusMessage")
       .sort({ createdAt: -1 })
       .lean();
 
     const sanitized = await Promise.all(
       users.map(async (u) => {
         const latest = await getLatestEntryForUser(u._id);
+        const isUserAdmin = isAdminEmail(u.email) || u.role === "admin";
 
         return {
           id: u._id.toString(),
           name: u.name,
           email: u.email,
           role: u.role || (isAdminEmail(u.email) ? "admin" : "user"),
+          canManageGymRoutines: isUserAdmin || Boolean((u as any).canManageGymRoutines),
           hasSecurityPin: Boolean(u.securityPin),
           createdAt: u.createdAt,
           lastSeen: u.lastSeen,
